@@ -120,7 +120,8 @@ def regrid_from_weights(
     values_input = np.broadcast_to(values_input, shape_input, subok=True)
 
     # the array the caller gave, which is not the one the kernel adds into if
-    # it is not in the byte order of this machine
+    # it is not in the byte order of this machine, or not contiguous once the
+    # resampled axes are last
     output = values_output
 
     if values_output is None:
@@ -182,7 +183,9 @@ def regrid_from_weights(
 
     values_output = np.moveaxis(values_output, axis_output_numba, axis_output)
 
-    if output is not None and not output.dtype.isnative:
+    # The kernel added into either the memory of that array or a new copy, and
+    # the bounds of the memory are enough to tell the two apart.
+    if output is not None and not np.may_share_memory(output, values_output):
         # the numbers alone, whatever unit the array has, which is what the
         # kernel writes into an array which it is given directly
         output = np.asarray(output)

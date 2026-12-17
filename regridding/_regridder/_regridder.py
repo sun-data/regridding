@@ -10,6 +10,7 @@ from regridding import _cuda, _util
 from regridding._weights._weights_transposed._weights_transposed import (
     _check_grids,
     _factors,
+    _normalize,
 )
 
 __all__ = [
@@ -483,6 +484,7 @@ class Regridder:
         coordinates_input: np.ndarray | tuple[np.ndarray, ...],
         coordinates_output: np.ndarray | tuple[np.ndarray, ...],
         weights_input: None | np.ndarray = None,
+        axis_average: None | int = None,
     ) -> "Regridder":
         """
         The transpose of this operator, normalized to conserve flux, as
@@ -511,6 +513,9 @@ class Regridder:
         weights_input
             The weights applied to the input values by
             :func:`regridding.weights`, if any.
+        axis_average
+            The axis of `coordinates_input` which :func:`regridding.weights`
+            averaged the weights along, if any.
 
         Raises
         ------
@@ -526,6 +531,7 @@ class Regridder:
             coordinates_output=coordinates_output,
             weights_input=weights_input,
             shape_weights=self.shape_weights,
+            axis_average=axis_average,
         )
 
         orthogonal_input = self._orthogonal_input
@@ -623,6 +629,7 @@ class Regridder:
         coordinates_output: np.ndarray | tuple[np.ndarray, ...],
         weights_input: None | np.ndarray,
         shape_weights: tuple[int, ...],
+        axis_average: None | int = None,
     ) -> tuple[np.ndarray, tuple[int, ...], np.ndarray, tuple[int, ...]]:
         """
         What the conservative transpose multiplies and divides the entries
@@ -641,6 +648,9 @@ class Regridder:
         shape_weights
             The number of the elements along each orthogonal axis: those of
             all the weights, or of a piece of them.
+        axis_average
+            The axis of `coordinates_input` the weights were averaged along,
+            if any.
 
         Returns
         -------
@@ -653,17 +663,17 @@ class Regridder:
 
         (
             coordinates_input,
+            coordinates_input_stop,
             coordinates_output,
             axis_input,
             axis_output,
             _,
-            _,
-            _,
-        ) = _util._normalize_input_output_coordinates(
+        ) = _normalize(
             coordinates_input=coordinates_input,
             coordinates_output=coordinates_output,
             axis_input=tuple(ax - ndim_input for ax in self.axis_input),
             axis_output=tuple(ax - ndim_output for ax in self.axis_output),
+            axis_average=axis_average,
         )
         axis_input = tuple(sorted(axis_input))
         axis_output = tuple(sorted(axis_output))
@@ -691,6 +701,7 @@ class Regridder:
             axis_output=axis_output,
             shape_input=shape_cells_input,
             weights_input=weights_input,
+            coordinates_input_stop=coordinates_input_stop,
         )
         factor, strides_factor = _flat(factor, shape_cells_input, "input")
         volume, strides_volume = _flat(volume, shape_cells_output, "output")

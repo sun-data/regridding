@@ -13,6 +13,7 @@ from ._clipping import (
     grid_is_uniform_rectilinear,
     weights_conservative_2d_clipping,
     weights_conservative_2d_clipping_cuda,
+    cell_volume_averaged,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "grid_is_uniform_rectilinear",
     "weights_conservative_2d_clipping",
     "weights_conservative_2d_clipping_cuda",
+    "cell_volume_averaged",
 ]

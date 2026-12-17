@@ -114,6 +114,70 @@ def _normalize_axis(
     return axis
 
 
+def _split_axis_average(
+    coordinates_input: np.ndarray | tuple[np.ndarray, ...],
+    axis_input: None | int | Sequence[int],
+    axis_average: int,
+) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
+    """
+    Split a grid which moves along an axis into the grids where each interval
+    along that axis starts and stops.
+
+    Both have one fewer element along the axis than the grid does, so either
+    can stand in for a grid which is not averaged, and has the shape of the
+    weights which are.
+
+    Parameters
+    ----------
+    coordinates_input
+        The coordinates of the input grid, including the axis averaged along.
+    axis_input
+        The resampled axes of the input grid.
+    axis_average
+        The axis to average along, counted along the input grid.
+
+    Raises
+    ------
+    ValueError
+        If `axis_average` is one of the resampled axes, or if the grid has
+        fewer than two elements along it, and so no intervals.
+    """
+    if isinstance(coordinates_input, np.ndarray):
+        coordinates_input = (coordinates_input,)
+
+    shape = np.broadcast(*coordinates_input).shape
+    ndim = len(shape)
+
+    # counted from the end, as broadcasting does, so that the axis is the same
+    # one for a coordinate with fewer axes than the grid has
+    (axis_average,) = _normalize_axis(axis_average, ndim=ndim)
+
+    if axis_average in _normalize_axis(axis_input, ndim=ndim):
+        raise ValueError(
+            f"`axis_average`, {axis_average}, should not be one of the axes "
+            f"which are resampled, `axis_input`, {axis_input}"
+        )
+
+    num = shape[axis_average]
+    if num < 2:
+        raise ValueError(
+            f"the input grid should have at least two elements along "
+            f"`axis_average`, which are the edges of the intervals to average "
+            f"over, but it has a shape of {shape}"
+        )
+
+    def part(a: np.ndarray, index: slice) -> np.ndarray:
+        """The part of a coordinate along the axis, if it varies along it."""
+        if a.ndim < -axis_average or a.shape[axis_average] == 1:
+            return a
+        return a[(..., index) + (slice(None),) * ~axis_average]
+
+    start = tuple(part(a, slice(None, -1)) for a in coordinates_input)
+    stop = tuple(part(a, slice(1, None)) for a in coordinates_input)
+
+    return start, stop
+
+
 def _normalize_input_output_coordinates(
     coordinates_input: np.ndarray | tuple[np.ndarray, ...],
     coordinates_output: np.ndarray | tuple[np.ndarray, ...],

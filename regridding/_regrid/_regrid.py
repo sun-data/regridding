@@ -21,6 +21,7 @@ def regrid(
     perturb: None | bool = None,
     seed: "None | int | np.random.Generator" = _util._seed_default,
     coalesce: bool = False,
+    axis_average: None | int = None,
 ) -> np.ndarray:
     """
     Regrid an array of values defined on a logically-rectangular curvilinear
@@ -109,6 +110,12 @@ def regrid(
         pairs for the scatter-add to sum.
         Use :func:`regridding.weights` with ``coalesce=True`` if the same
         grids will be regridded more than once.
+    axis_average
+        An axis of the input grid to average the weights along, for a grid
+        which moves.  The grid has the edges of the intervals to average over
+        along this axis, so it has one more element along it than
+        `values_input` does.
+        See :func:`regridding.weights`.
 
     See Also
     --------
@@ -202,6 +209,7 @@ def regrid(
         perturb=perturb,
         seed=seed,
         coalesce=coalesce,
+        axis_average=axis_average,
     )
     result = regrid_from_weights(
         weights=weights,

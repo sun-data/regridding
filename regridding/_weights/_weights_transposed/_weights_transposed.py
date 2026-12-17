@@ -3,6 +3,7 @@ import numba
 from ... import _util
 from ..._cuda import on_device
 from .._weights_conservative_1d._grids import cell_length
+from .._weights_conservative_2d import cell_volume_averaged
 from ...geometry import area_triangle
 from ._cuda import transpose_weights_conservative_cuda
 
@@ -64,6 +65,7 @@ def transpose_weights_conservative(
     axis_input: None | int | tuple[int, ...] = None,
     axis_output: None | int | tuple[int, ...] = None,
     weights_input: None | np.ndarray = None,
+    axis_average: None | int = None,
 ) -> tuple[np.ndarray, tuple[int, ...], tuple[int, ...]]:
     r"""
     Transpose matrix of weights and normalize to be conservative.
@@ -111,6 +113,12 @@ def transpose_weights_conservative(
         corresponding input weight: once to remove the factor that the forward
         transform applied, and once more so that the transpose inverts that
         weighting.
+    axis_average
+        The axis of the input grid which :func:`regridding.weights` averaged
+        the weights along, if any.
+        `coordinates_input` should then be the grid given to it, with the
+        edges of the intervals along this axis, and the volume of each cell of
+        the input grid is its average over the interval.
 
     Notes
     -----
@@ -212,17 +220,17 @@ def transpose_weights_conservative(
 
     (
         coordinates_input,
+        coordinates_input_stop,
         coordinates_output,
         axis_input,
         axis_output,
-        _,
-        _,
         shape_orthogonal,
-    ) = _util._normalize_input_output_coordinates(
+    ) = _normalize(
         coordinates_input=coordinates_input,
         coordinates_output=coordinates_output,
         axis_input=axis_input,
         axis_output=axis_output,
+        axis_average=axis_average,
     )
 
     # `_normalize_input_output_coordinates` returns the axes in descending
@@ -265,6 +273,7 @@ def transpose_weights_conservative(
         axis_output=axis_output,
         shape_input=shape_input,
         weights_input=weights_input,
+        coordinates_input_stop=coordinates_input_stop,
     )
     factor_input = _cells(factor_input, axis_input)
     volume_output = _cells(volume_output, axis_output)
@@ -308,6 +317,84 @@ def transpose_weights_conservative(
     return result, shape_output, shape_input
 
 
+def _normalize(
+    coordinates_input: np.ndarray | tuple[np.ndarray, ...],
+    coordinates_output: np.ndarray | tuple[np.ndarray, ...],
+    axis_input: None | int | tuple[int, ...],
+    axis_output: None | int | tuple[int, ...],
+    axis_average: None | int,
+) -> tuple[
+    tuple[np.ndarray, ...],
+    None | tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+]:
+    """
+    Broadcast the grids of a set of weights against each other, as
+    :func:`regridding.weights` did to build them.
+
+    Parameters
+    ----------
+    coordinates_input
+        The vertices of the input grid.
+    coordinates_output
+        The vertices of the output grid.
+    axis_input
+        The resampled axes of the input grid.
+    axis_output
+        The resampled axes of the output grid.
+    axis_average
+        The axis of the input grid the weights were averaged along, if any.
+
+    Returns
+    -------
+    The input grid, or the one where each interval starts if the weights were
+    averaged, the one where each interval stops or :obj:`None`, the output
+    grid, the resampled axes of both, and the shape of the orthogonal axes.
+    """
+    coordinates_stop = None
+    if axis_average is not None:
+        coordinates_input, coordinates_stop = _util._split_axis_average(
+            coordinates_input=coordinates_input,
+            axis_input=axis_input,
+            axis_average=axis_average,
+        )
+
+    if coordinates_stop is not None:
+        coordinates_stop = _util._normalize_input_output_coordinates(
+            coordinates_input=coordinates_stop,
+            coordinates_output=coordinates_output,
+            axis_input=axis_input,
+            axis_output=axis_output,
+        )[0]
+
+    (
+        coordinates_input,
+        coordinates_output,
+        axis_input,
+        axis_output,
+        _,
+        _,
+        shape_orthogonal,
+    ) = _util._normalize_input_output_coordinates(
+        coordinates_input=coordinates_input,
+        coordinates_output=coordinates_output,
+        axis_input=axis_input,
+        axis_output=axis_output,
+    )
+
+    return (
+        coordinates_input,
+        coordinates_stop,
+        coordinates_output,
+        axis_input,
+        axis_output,
+        shape_orthogonal,
+    )
+
+
 def _factors(
     coordinates_input: tuple[np.ndarray, ...],
     coordinates_output: tuple[np.ndarray, ...],
@@ -315,6 +402,7 @@ def _factors(
     axis_output: tuple[int, ...],
     shape_input: tuple[int, ...],
     weights_input: None | np.ndarray,
+    coordinates_input_stop: None | tuple[np.ndarray, ...] = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Compute what the conservative transpose multiplies and divides each
@@ -343,11 +431,28 @@ def _factors(
     weights_input
         The weights which were applied to the input values by
         :func:`regridding.weights`, if any.
+    coordinates_input_stop
+        The vertices of the input grid where each interval stops, if the
+        weights were averaged, in which case `coordinates_input` has those
+        where each interval starts.
     """
-    factor_input = _cell_volume(
-        _util._unbroadcast(coordinates_input, axis_input),
-        axis_input,
-    )
+    if coordinates_input_stop is None:
+        factor_input = _cell_volume(
+            _util._unbroadcast(coordinates_input, axis_input),
+            axis_input,
+        )
+    else:
+        # unbroadcast together, so that the two keep the same shape
+        num = len(coordinates_input)
+        coordinates = _util._unbroadcast(
+            (*coordinates_input, *coordinates_input_stop),
+            axis_input,
+        )
+        factor_input = _cell_volume_averaged(
+            grid_start=coordinates[:num],
+            grid_stop=coordinates[num:],
+            axis=axis_input,
+        )
     volume_output = _cell_volume(
         _util._unbroadcast(coordinates_output, axis_output),
         axis_output,
@@ -504,6 +609,40 @@ def _cell_volume(
         raise ValueError("Grids greater than 2D not supported.")
 
     return result
+
+
+def _cell_volume_averaged(
+    grid_start: tuple[np.ndarray, ...],
+    grid_stop: tuple[np.ndarray, ...],
+    axis: tuple[int, ...],
+) -> np.ndarray:
+    """
+    Compute the volume which each cell of a 2-dimensional grid sweeps out as
+    it moves, which is what its average weights are normalized by.
+
+    Parameters
+    ----------
+    grid_start
+        The vertices of the grid where they start.
+    grid_stop
+        The vertices of the grid where they stop.
+    axis
+        The resampled axes of the grid.
+    """
+    if len(axis) != 2:
+        raise ValueError(
+            f"`axis_average` needs two resampled axes, but the grid has {len(axis)}"
+        )
+
+    axis_numba = ~np.arange(len(axis))[::-1]
+
+    grid = [np.moveaxis(a, axis, axis_numba) for a in (*grid_start, *grid_stop)]
+    shape_orthogonal = grid[0].shape[:-2]
+
+    result = cell_volume_averaged(*[a.reshape((-1,) + a.shape[-2:]) for a in grid])
+    result = result.reshape(shape_orthogonal + result.shape[-2:])
+
+    return np.moveaxis(result, axis_numba, axis)
 
 
 @numba.njit(

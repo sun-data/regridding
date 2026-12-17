@@ -183,6 +183,9 @@ def regrid_from_weights(
     values_output = np.moveaxis(values_output, axis_output_numba, axis_output)
 
     if output is not None and not output.dtype.isnative:
+        # the numbers alone, whatever unit the array has, which is what the
+        # kernel writes into an array which it is given directly
+        output = np.asarray(output)
         output[...] = values_output
         values_output = output
 

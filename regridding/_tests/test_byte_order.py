@@ -229,6 +229,55 @@ def test_byte_order(func: Callable[..., np.ndarray], args: tuple[Any, ...]) -> N
     assert np.array_equal(actual, expected)
 
 
+@pytest.mark.parametrize("unit_values", [None, u.mm])
+@pytest.mark.parametrize("unit_output", [None, u.mm, u.percent])
+def test_values_output_units(
+    unit_output: None | u.UnitBase,
+    unit_values: None | u.UnitBase,
+) -> None:
+    """
+    An array to put the output in, whatever its unit, is given the same numbers
+    in either byte order, and what is returned has the same type and unit, and
+    the memory of that array.
+    """
+    values = values_cell if unit_values is None else values_cell * unit_values
+    output = np.ones((10, 9))
+    if unit_output is not None:
+        output = output * unit_output
+    output_swapped = _swap(output)
+
+    expected = regridding.regrid_from_weights(*_weights(), values, output, **axes)
+    result = regridding.regrid_from_weights(*_weights(), values, output_swapped, **axes)
+
+    for a, b in [(result, expected), (output_swapped, output)]:
+        assert type(a) is type(b)
+        assert getattr(a, "unit", None) == getattr(b, "unit", None)
+        assert np.array_equal(np.asarray(a), np.asarray(b))
+    assert np.any(np.asarray(expected) != 0)
+    assert np.shares_memory(np.asarray(result), np.asarray(output_swapped))
+
+
+@pytest.mark.parametrize("unit", [None, u.mm])
+def test_native_broadcast(unit: None | u.UnitBase) -> None:
+    """
+    An array which has been broadcast is still broadcast once it has been
+    converted, instead of being copied out to its full shape.
+    """
+    a = np.arange(12.0).reshape(3, 1, 4)
+    if unit is not None:
+        a = a * unit
+    a = np.broadcast_to(a, (5, 3, 2, 4), subok=True)
+
+    b = _swap(a[:1, :, :1])
+    b = np.broadcast_to(b, a.shape, subok=True)
+    result = _util._native(b)
+
+    assert type(result) is type(a)
+    assert result.dtype.isnative
+    assert np.all(result == a)
+    assert result.strides == (0, 32, 0, 8)
+
+
 @pytest.mark.parametrize(
     argnames="a",
     argvalues=[

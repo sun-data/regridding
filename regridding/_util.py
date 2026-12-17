@@ -25,6 +25,11 @@ def _native(a: ArrayT) -> ArrayT:
     caller gives has to pass through here on its way to a compiled function,
     unless its type is converted anyway.
 
+    An array which has been broadcast is converted as it was before being
+    broadcast, and broadcast again, as :func:`_dimensionless` does, so that a
+    grid which is shared by many elements is neither copied out for each of
+    them nor taken for a different grid in each.
+
     Parameters
     ----------
     a
@@ -35,7 +40,10 @@ def _native(a: ArrayT) -> ArrayT:
     if not isinstance(dtype, np.dtype) or dtype.isnative:
         return a
     array: Any = a
-    return array.astype(dtype.newbyteorder("="))
+    result: Any = _unbroadcast((array,))[0].astype(dtype.newbyteorder("="))
+    if result.shape != array.shape:
+        result = np.broadcast_to(result, array.shape, subok=True)
+    return result
 
 
 def _unbroadcast(

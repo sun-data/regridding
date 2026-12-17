@@ -634,3 +634,100 @@ def test_transpose_weights_conservative_axes() -> None:
             coordinates_input=tuple(c[0] for c in grid_input),
             coordinates_output=tuple(c[0] for c in grid_output),
         )
+
+
+@pytest.mark.parametrize(
+    argnames="grid",
+    argvalues=["input", "output"],
+)
+@pytest.mark.parametrize(
+    argnames="axis",
+    argvalues=[0, 1, (0, 1)],
+)
+@pytest.mark.parametrize(
+    argnames="shear",
+    argvalues=[
+        pytest.param(0, id="clipping"),
+        pytest.param(0.1, id="sweep"),
+    ],
+)
+def test_transpose_weights_conservative_mirrored(
+    grid: str,
+    axis: int | tuple[int, ...],
+    shear: float,
+) -> None:
+    """
+    Reversing one of the grids along an axis, so that its cells are the other
+    way round from those of the other grid, reverses the result along that
+    axis and changes nothing else, whether it is the weights or a
+    :class:`regridding.Regridder` which is transposed.
+    """
+    grid_input, grid_output = _grids_rotated(1)
+    grid_input = tuple(c[0] for c in grid_input)
+    x_new, y_new = (c[0] for c in grid_output)
+    grid_output = (x_new + shear * y_new, y_new)
+
+    values = np.random.default_rng(42).uniform(1, 2, size=(8, 10))
+
+    def transposed(
+        grid_input: tuple[np.ndarray, ...],
+        grid_output: tuple[np.ndarray, ...],
+        values: np.ndarray,
+    ) -> np.ndarray:
+        """Apply the conservative transpose to some values on the output grid."""
+        weights = regridding.weights(grid_input, grid_output, method="conservative")
+        operator = regridding.Regridder.from_weights(weights)
+
+        weights = regridding.transpose_weights_conservative(
+            weights, grid_input, grid_output
+        )
+        operator = operator.transpose_conservative(grid_input, grid_output)
+
+        assert np.all(weights[0].item()[2] > 0)
+
+        result = regridding.regrid_from_weights(*weights, values)
+        assert np.allclose(operator(values), result, rtol=1e-12, atol=0)
+        return result
+
+    expected = transposed(grid_input, grid_output, values)
+
+    if grid == "input":
+        grid_input = tuple(np.flip(c, axis) for c in grid_input)
+        actual = np.flip(transposed(grid_input, grid_output, values), axis)
+    else:
+        grid_output = tuple(np.flip(c, axis) for c in grid_output)
+        actual = transposed(grid_input, grid_output, np.flip(values, axis))
+
+    assert np.allclose(actual, expected, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize(
+    argnames="grid",
+    argvalues=["input", "output"],
+)
+def test_transpose_weights_conservative_descending(grid: str) -> None:
+    """A 1D grid which descends gives the result of the one which ascends."""
+    x_input = np.linspace(-1, 1, num=8)
+    x_output = np.linspace(-1.5, 1.5, num=6)
+
+    def transposed(x_input: np.ndarray, x_output: np.ndarray) -> np.ndarray:
+        """The dense matrix of the conservative transpose, by input cell."""
+        weights = regridding.transpose_weights_conservative(
+            regridding.weights(x_input, x_output, method="conservative"),
+            x_input,
+            x_output,
+        )
+        indices_output, indices_input, values = weights[0].item()
+        result = np.zeros((7, 5))
+        np.add.at(result, (indices_input, indices_output), values)
+        return result
+
+    expected = transposed(x_input, x_output)
+
+    if grid == "input":
+        actual = transposed(x_input[::-1], x_output)[::-1]
+    else:
+        actual = transposed(x_input, x_output[::-1])[:, ::-1]
+
+    assert np.all(expected >= 0)
+    assert np.allclose(actual, expected, rtol=0, atol=1e-12)

@@ -292,6 +292,37 @@ class TestTransposeConservative:
         expected = regridding.transpose_weights_conservative(weights, (x, y), **kwargs)
         assert np.allclose(_matrix(result), _matrix(expected), rtol=1e-12, atol=0)
 
+    @pytest.mark.parametrize("axis", [2, 3])
+    def test_mirrored(self, axis: int) -> None:
+        """
+        Reversing the scene along an axis, so that its cells go round the
+        other way, reverses the transpose along that axis and changes nothing
+        else.
+        """
+        grid = tuple(np.flip(a, axis) for a in _scene())
+        weights = _weights(coordinates_input=grid)
+        result = regridding.transpose_weights_conservative(
+            weights, grid, _sensor(), **kwargs_average
+        )
+        expected = _matrix(self._transpose(_weights()))
+        shape = expected.shape[:-1] + (num_x, num_y)
+        expected = np.flip(expected.reshape(shape), axis + 1)
+        assert np.allclose(_matrix(result).reshape(shape), expected, rtol=0, atol=1e-13)
+
+    def test_byte_order(self) -> None:
+        """
+        A scene in the other byte order, as one read from a FITS file is, gives
+        the transpose of one in the byte order of this machine, which is given
+        first so that its version of each function is the one which is compiled.
+        """
+        weights = _weights()
+        expected = self._transpose(weights)
+        grid = tuple(a.astype(a.dtype.newbyteorder("S")) for a in _scene())
+        result = regridding.transpose_weights_conservative(
+            weights, grid, _sensor(), **kwargs_average
+        )
+        assert np.array_equal(_matrix(result), _matrix(expected))
+
     def test_regridder(self) -> None:
         """The operators assembled from the weights have the same transpose."""
         weights = _weights()

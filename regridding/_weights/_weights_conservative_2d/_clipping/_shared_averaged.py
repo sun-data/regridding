@@ -94,6 +94,7 @@ def _clip(
     axis: int,
     sign: float,
     bound: float,
+    closed: bool,
     target: "np.ndarray",
     index_target: int,
 ) -> int:
@@ -121,6 +122,12 @@ def _clip(
         The side of the plane to keep.
     bound
         The coordinate of the plane.
+    closed
+        Whether the side to keep includes the plane itself.  A polygon which
+        is cut in two needs this for one of its sides and not for the other.
+        A polygon within rounding error of the plane can have most of its
+        vertices on it, and so most of its area, which both sides would keep
+        otherwise.
     target
         An output array for the result, which must not be the polygon itself.
     index_target
@@ -143,8 +150,12 @@ def _clip(
         distance_1 = sign * (source[index_source, k, axis] - bound)
         distance_2 = sign * (source[index_source, k_next, axis] - bound)
 
-        inside_1 = distance_1 >= 0
-        inside_2 = distance_2 >= 0
+        if closed:
+            inside_1 = distance_1 >= 0
+            inside_2 = distance_2 >= 0
+        else:
+            inside_1 = distance_1 > 0
+            inside_2 = distance_2 > 0
 
         if inside_1:
             for c in range(3):
@@ -330,6 +341,9 @@ def build(
         Find the block of output cells which the bounding box of a moving cell
         touches.
 
+        The block is empty if any vertex of the cell is not finite, at either
+        end of the motion, since nothing is known of where such a cell goes.
+
         Parameters
         ----------
         x_start
@@ -350,13 +364,20 @@ def build(
             The number of output cells along the second axis.
         """
         x1, x2, x3, x4, y1, y2, y3, y4 = corners(x_start, y_start, index_x, index_y)
+        x5, x6, x7, x8, y5, y6, y7, y8 = corners(x_stop, y_stop, index_x, index_y)
+
+        # not zero if any of the coordinates is infinite or NaN, which cannot
+        # be converted to the index of an output cell
+        total = x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8
+        total += y1 + y2 + y3 + y4 + y5 + y6 + y7 + y8
+        if total - total != 0:
+            return 0, 0, 0, 0
+
         lower_x, upper_x, lower_y, upper_y = bounds(
             x1, x2, x3, x4, y1, y2, y3, y4, num_output_x, num_output_y
         )
-
-        x1, x2, x3, x4, y1, y2, y3, y4 = corners(x_stop, y_stop, index_x, index_y)
         lower_x_stop, upper_x_stop, lower_y_stop, upper_y_stop = bounds(
-            x1, x2, x3, x4, y1, y2, y3, y4, num_output_x, num_output_y
+            x5, x6, x7, x8, y5, y6, y7, y8, num_output_x, num_output_y
         )
 
         # a cell which starts off one end of the grid and stops off the other
@@ -560,9 +581,9 @@ def build(
                     for c in range(3):
                         scratch[0, v, c] = solid[_triangles[k, v], c]
 
-                num = clip(scratch, 0, 3, 1, 1.0, bound_y, scratch, 1)
-                num = clip(scratch, 1, num, 1, -1.0, bound_y + 1, scratch, 0)
-                num_vertex[k] = clip(scratch, 0, num, 0, 1.0, 0.0, pieces, k)
+                num = clip(scratch, 0, 3, 1, 1.0, bound_y, True, scratch, 1)
+                num = clip(scratch, 1, num, 1, -1.0, bound_y + 1, True, scratch, 0)
+                num_vertex[k] = clip(scratch, 0, num, 0, 1.0, 0.0, True, pieces, k)
 
             # Walk along the row, cutting each triangle at the far side of each
             # output cell.  What is beyond the cut is the triangle which the
@@ -594,10 +615,11 @@ def build(
                         num_vertex[k] = 0
 
                     else:
-                        num_near = clip(
-                            pieces, k, num, 0, -1.0, bound_x + 1, scratch, 0
-                        )
-                        num_far = clip(pieces, k, num, 0, 1.0, bound_x + 1, scratch, 1)
+                        # what is on the cut itself is beyond it, as it is
+                        # where `num_beyond` is counted, and is not near as well
+                        cut = bound_x + 1
+                        num_near = clip(pieces, k, num, 0, -1.0, cut, False, scratch, 0)
+                        num_far = clip(pieces, k, num, 0, 1.0, cut, True, scratch, 1)
                         area, moment = integrate(scratch, 0, num_near, bound_x)
                         area_far, _ = integrate(scratch, 1, num_far, 0.0)
                         area += area_far

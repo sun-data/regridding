@@ -325,6 +325,65 @@ def test_degenerate_cell() -> None:
     assert np.allclose(result[4:], 1, rtol=0, atol=1e-13)
 
 
+@pytest.mark.parametrize("step", [(1, 1), (0.5, 1), (1, 0.25), (2, 2), (1e-3, 1)])
+@pytest.mark.parametrize("shift", [(0, 0), (0, 2.25), (2.25, 0), (0, 3), (1, 1)])
+def test_almost_aligned(step: tuple[float, float], shift: tuple[float, float]) -> None:
+    """
+    A cell whose vertices are within rounding error of the lines of the output
+    grid has the weights of a cell whose vertices are on them.
+
+    The sides of such a cell which move along a line of the output grid can
+    have some vertices on the line and others beside it.  The part on the line
+    used to be counted in the output cells on both sides of it.
+    """
+    grid_output = _lattice(24, 24)
+    x, y = np.meshgrid(
+        4 + step[0] * np.arange(9), 4 + step[1] * np.arange(9), indexing="ij"
+    )
+    start, stop = (x, y), (x + shift[0], y + shift[1])
+    expected = _averaged(start, stop, grid_output)
+
+    # the area of a narrow cell is only known to the rounding of its vertices
+    atol = 1e-12 / (step[0] * step[1])
+    rng = np.random.default_rng(42)
+    for _ in range(20):
+        noisy = [
+            tuple(a + rng.integers(-3, 4, a.shape) * np.spacing(a) for a in grid)
+            for grid in (start, stop)
+        ]
+        result = _averaged(*noisy, grid_output)
+        assert np.allclose(result, expected, rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("component", [0, 1])
+@pytest.mark.parametrize("edge", [0, 1])
+@pytest.mark.parametrize("vertex", [(0, 0), (2, 2), (5, 4), (0, slice(None))])
+def test_not_finite(
+    vertex: tuple[int, int | slice],
+    edge: int,
+    component: int,
+    invalid: float,
+) -> None:
+    """
+    A cell with a vertex which is not finite at either end of the motion has
+    no weights, and the others have the weights they would have had.
+    """
+    grid_output = _lattice(13, 12)
+    grids = _distorted(), _distorted(shift=(2.3, 0.4))
+    expected = _averaged(*grids, grid_output)
+
+    grids[edge][component][vertex] = invalid
+    x = grids[edge][component]
+    bad = ~np.isfinite(x)
+    bad = bad[1:, 1:] | bad[1:, :-1] | bad[:-1, 1:] | bad[:-1, :-1]
+    assert 0 < bad.sum() < bad.size
+
+    result = _averaged(*grids, grid_output)
+    assert np.all(result[bad.reshape(-1)] == 0)
+    assert np.array_equal(result[~bad.reshape(-1)], expected[~bad.reshape(-1)])
+
+
 def test_weights_input() -> None:
     """The weight of each input cell scales every weight of that cell."""
     start, stop = _distorted(), _distorted(shift=(2.3, 0))

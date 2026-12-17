@@ -620,6 +620,9 @@ def _cell_volume_averaged(
     Compute the volume which each cell of a 2-dimensional grid sweeps out as
     it moves, which is what its average weights are normalized by.
 
+    The volume is positive whichever way round the vertices of the cell are,
+    since the weights are too.
+
     Parameters
     ----------
     grid_start
@@ -639,7 +642,14 @@ def _cell_volume_averaged(
     grid = [np.moveaxis(a, axis, axis_numba) for a in (*grid_start, *grid_stop)]
     shape_orthogonal = grid[0].shape[:-2]
 
-    result = cell_volume_averaged(*[a.reshape((-1,) + a.shape[-2:]) for a in grid])
+    # the type which the kernel takes them as, so that one version is compiled
+    # for any layout of the grids, and for either byte order, which `numba`
+    # does not always tell apart
+    grid = [
+        np.ascontiguousarray(a.reshape((-1,) + a.shape[-2:]), dtype=float) for a in grid
+    ]
+
+    result = np.abs(cell_volume_averaged(*grid))
     result = result.reshape(shape_orthogonal + result.shape[-2:])
 
     return np.moveaxis(result, axis_numba, axis)

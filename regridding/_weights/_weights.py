@@ -273,7 +273,8 @@ def weights(
 
         This needs the ``conservative`` method, two resampled axes, and the
         output grid to be a uniform, axis-aligned lattice.  The input grid can
-        be any curvilinear one.  See the Notes.
+        be any curvilinear one.  A cell with a vertex which is not finite at
+        either edge of an interval has no weights there.  See the Notes.
 
     See Also
     --------

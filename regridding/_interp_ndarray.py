@@ -2,6 +2,7 @@ from __future__ import annotations
 import math
 import numpy as np
 import numba
+from . import _util
 
 __all__ = [
     "ndarray_linear_interpolation",
@@ -65,6 +66,9 @@ def ndarray_linear_interpolation(
         plt.legend();
 
     """
+
+    a = _util._native(a)
+    indices = tuple(_util._native(ind) for ind in indices)
 
     shape_a = a.shape
     ndim_a = a.ndim

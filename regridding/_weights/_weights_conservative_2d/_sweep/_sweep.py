@@ -117,7 +117,25 @@ def weights_conservative_2d(
         grid_input=(x_input, y_input),
         grid_output=(x_output, y_output),
         weights_input=weights_input,
+        mirrored=(
+            _orientation((x_input, y_input)) != _orientation((x_output, y_output))
+        ),
     )
+
+
+def _orientation(grid: tuple[np.ndarray, np.ndarray]) -> bool:
+    """
+    Whether the vertices of the cells of a grid go round counterclockwise,
+    as they do if its two axes point along :math:`x` and :math:`y`.
+
+    Vertices which are not finite are ignored.
+
+    Parameters
+    ----------
+    grid
+        The vertices of the grid.
+    """
+    return bool(np.nansum(_grids.grid_volume(grid)) >= 0)
 
 
 def _c_double(a: np.ndarray) -> np.ndarray:
@@ -137,6 +155,7 @@ def _weights_conservative_2d(
     grid_input: tuple[np.ndarray, np.ndarray],
     grid_output: tuple[np.ndarray, np.ndarray],
     weights_input: np.ndarray,
+    mirrored: bool,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute the weights of :func:`weights_conservative_2d`, from arguments of
@@ -151,9 +170,22 @@ def _weights_conservative_2d(
     weights_input
         The weights applied to the values of the input grid before
         resampling, ones if there are none.
+    mirrored
+        Whether the cells of one grid go round the other way from those of
+        the other grid.
     """
 
     volume_input = _grids.grid_volume(grid_input)
+
+    # The area two cells share is found from the edges of both, each taken in
+    # the direction its own grid goes round, and is divided by the area of the
+    # input cell, which has the sign of that direction.  Where the edges are
+    # those of the output grid, that has to be the direction of the output
+    # grid instead.
+    if mirrored:
+        volume_sweep_output = -volume_input
+    else:
+        volume_sweep_output = volume_input
 
     # Collect the ragged per-row lists from every sweep pass, then flatten them
     # in one parallel compaction. The empty-range loops seed the nested typed
@@ -171,7 +203,7 @@ def _weights_conservative_2d(
         _sweep_grid(
             grid_input=grid_input,
             grid_output=grid_output,
-            volume_input=volume_input,
+            volume_input=volume_input if sweep_input else volume_sweep_output,
             weights_input=weights_input,
             rows=rows,
             sweep_input=sweep_input,

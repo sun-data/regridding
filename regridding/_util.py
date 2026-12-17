@@ -17,11 +17,13 @@ def _native(a: ArrayT) -> ArrayT:
     An array in the byte order of this machine, copied only if it is in the
     other one, as the arrays read from a FITS file are.
 
-    :mod:`numba` does not look at the byte order of an array when it chooses
-    which compiled version of a function to call, so it would read an array in
-    the other byte order as if it was in this one, and give garbage without an
-    error.  Every array which a caller gives has to pass through here on its
-    way to a compiled function, unless its type is converted anyway.
+    :mod:`numba` raises an error if it is given an array in the other byte
+    order, but not if the array is read-only or in a tuple, as most are by the
+    time they reach a compiled function, and the function has already been
+    compiled for one like it in this byte order.  It then reads the array as
+    if it was in this byte order, and gives garbage.  Every array which a
+    caller gives has to pass through here on its way to a compiled function,
+    unless its type is converted anyway.
 
     Parameters
     ----------

@@ -321,6 +321,7 @@ class RegridderBuilder:
         coordinates_input: None | np.ndarray | tuple[np.ndarray, ...] = None,
         coordinates_output: None | np.ndarray | tuple[np.ndarray, ...] = None,
         weights_input: None | np.ndarray = None,
+        axis_average: None | int = None,
     ) -> None:
         """
         Place the entries of a piece of the weights in the matrix, in the
@@ -348,6 +349,10 @@ class RegridderBuilder:
             With ``conservative=True``, the weights applied to the input values
             of the elements of this piece, if any, as
             :meth:`Regridder.transpose_conservative` takes them.
+        axis_average
+            With ``conservative=True``, the axis of `coordinates_input` which
+            :func:`regridding.weights` averaged the weights along, if any, as
+            :meth:`Regridder.transpose_conservative` takes it.
 
         Raises
         ------
@@ -378,7 +383,7 @@ class RegridderBuilder:
                 f"same pieces in the same order"
             )
 
-        grids = (coordinates_input, coordinates_output, weights_input)
+        grids = (coordinates_input, coordinates_output, weights_input, axis_average)
         if not self.conservative and any(a is not None for a in grids):
             raise ValueError(
                 "the grids are needed only for the conservative transpose, which "
@@ -397,6 +402,7 @@ class RegridderBuilder:
                 coordinates_input=coordinates_input,
                 coordinates_output=coordinates_output,
                 weights_input=weights_input,
+                axis_average=axis_average,
             )
 
         matrix = self._matrix
@@ -696,6 +702,7 @@ class RegridderBuilder:
         coordinates_input: np.ndarray | tuple[np.ndarray, ...],
         coordinates_output: np.ndarray | tuple[np.ndarray, ...],
         weights_input: None | np.ndarray,
+        axis_average: None | int,
     ) -> "_Scaling":
         """
         What each entry of a piece is multiplied and divided by in the
@@ -712,12 +719,15 @@ class RegridderBuilder:
             The vertices of the output grid of its elements.
         weights_input
             The weights applied to the input values of its elements, if any.
+        axis_average
+            The axis of its input grid the weights were averaged along, if any.
         """
         factor, strides_factor, volume, strides_volume = self._regridder._factors_flat(
             coordinates_input=coordinates_input,
             coordinates_output=coordinates_output,
             weights_input=weights_input,
             shape_weights=piece.shape,
+            axis_average=axis_average,
         )
 
         # the cells along the resampled axes, which the grids of the piece

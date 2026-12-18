@@ -25,6 +25,11 @@ from ._shared import (
     build as _build_shared,
     check_indices_fit,
 )
+from ._shared_averaged import (
+    num_slot as _num_slot_averaged,
+    num_triangle as _num_triangle,
+    build as _build_shared_averaged,
+)
 
 __all__ = [
     "weights_conservative_2d_clipping_cuda",
@@ -141,6 +146,105 @@ def _build() -> tuple[Any, Any]:
     return count_cells, clip_cells
 
 
+@functools.cache
+def _build_averaged() -> tuple[Any, Any]:
+    """
+    Build the kernels for a grid which moves, as :func:`_build` does those for
+    one which does not.
+    """
+
+    num_pair, clip_cell, _ = _build_shared_averaged(_jit)
+
+    @cuda.jit
+    def count_cells(  # pragma: nocover
+        x_start: Any,
+        y_start: Any,
+        x_stop: Any,
+        y_stop: Any,
+        num_output_x: int,
+        num_output_y: int,
+        counts: Any,
+    ) -> None:
+        """Count the output cells each input cell can touch as it moves."""
+        index = cuda.grid(1)  # type: ignore[call-arg]
+        num_y = x_start.shape[1] - 1
+        if index >= (x_start.shape[0] - 1) * num_y:
+            return
+        index_x = index // num_y
+        index_y = index - index_x * num_y
+
+        counts[index] = num_pair(
+            x_start,
+            y_start,
+            x_stop,
+            y_stop,
+            index_x,
+            index_y,
+            num_output_x,
+            num_output_y,
+        )
+
+    @cuda.jit
+    def clip_cells(  # pragma: nocover
+        x_start: Any,
+        y_start: Any,
+        x_stop: Any,
+        y_stop: Any,
+        weights_input: Any,
+        num_output_x: int,
+        num_output_y: int,
+        offset: Any,
+        indices_input: Any,
+        indices_output: Any,
+        values: Any,
+    ) -> None:
+        """
+        Clip the solid which every input cell sweeps out against the output
+        cells it touches, leaving the empty slots as the kernel for a grid
+        which does not move does.
+        """
+        index = cuda.grid(1)  # type: ignore[call-arg]
+        num_y = x_start.shape[1] - 1
+        if index >= (x_start.shape[0] - 1) * num_y:
+            return
+        index_x = index // num_y
+        index_y = index - index_x * num_y
+
+        solid = cuda.local.array((8, 3), numba.float64)  # type: ignore[arg-type]
+        num_vertex = cuda.local.array(_num_triangle, numba.int64)  # type: ignore[arg-type]
+        pieces = cuda.local.array(  # type: ignore[arg-type]
+            (_num_triangle, _num_slot_averaged, 3),
+            numba.float64,
+        )
+        scratch = cuda.local.array(  # type: ignore[arg-type]
+            (2, _num_slot_averaged, 3),
+            numba.float64,
+        )
+
+        clip_cell(
+            x_start,
+            y_start,
+            x_stop,
+            y_stop,
+            weights_input,
+            num_output_x,
+            num_output_y,
+            index_x,
+            index_y,
+            index,
+            offset[index],
+            solid,
+            num_vertex,
+            pieces,
+            scratch,
+            indices_input,
+            indices_output,
+            values,
+        )
+
+    return count_cells, clip_cells
+
+
 def _allocate_result(
     num: int,
     dtype: np.typing.DTypeLike,
@@ -179,6 +283,7 @@ def weights_conservative_2d_clipping_cuda(
     dtype: np.typing.DTypeLike = np.float64,
     dtype_indices: np.typing.DTypeLike = np.int64,
     threads: int = _cuda.threads,
+    grid_input_stop: None | tuple[np.ndarray, np.ndarray] = None,
 ) -> tuple:
     """
     Compute 2D conservative weights on a CUDA device, and leave them there.
@@ -210,31 +315,44 @@ def weights_conservative_2d_clipping_cuda(
         so whether they fit is known before any are written.
     threads
         The number of threads in each block.
+    grid_input_stop
+        Where the vertices of the old grid stop, if they move in straight
+        lines from where `grid_input` puts them.  Each value is then the
+        average over the motion of the fraction shared.
+        If :obj:`None` (the default), they do not move.
     """
 
-    count_cells, clip_cells = _build()
+    if grid_input_stop is None:
+        count_cells, clip_cells = _build()
+    else:
+        count_cells, clip_cells = _build_averaged()
 
     x_output, y_output = grid_output
     num_output_x = x_output.shape[0] - 1
     num_output_y = y_output.shape[1] - 1
 
-    x_input, y_input = grid_input
-    if cuda.is_cuda_array(x_input):
-        x, y = x_input, y_input
-    else:
-        origin_x = float(x_output[0, 0])
-        origin_y = float(y_output[0, 0])
-        step_x = float(x_output[1, 0] - x_output[0, 0])
-        step_y = float(y_output[0, 1] - y_output[0, 0])
-        x = cuda.to_device(
-            np.ascontiguousarray((np.asarray(x_input, float) - origin_x) / step_x)
-        )
-        y = cuda.to_device(
-            np.ascontiguousarray((np.asarray(y_input, float) - origin_y) / step_y)
-        )
+    # the coordinates the kernels take: those of the grid, or those where it
+    # starts followed by those where it stops
+    vertices = []
+    for grid in (grid_input, grid_input_stop):
+        if grid is None:
+            continue
+        x, y = grid
+        if not cuda.is_cuda_array(x):
+            origin_x = float(x_output[0, 0])
+            origin_y = float(y_output[0, 0])
+            step_x = float(x_output[1, 0] - x_output[0, 0])
+            step_y = float(y_output[0, 1] - y_output[0, 0])
+            x = cuda.to_device(
+                np.ascontiguousarray((np.asarray(x, float) - origin_x) / step_x)
+            )
+            y = cuda.to_device(
+                np.ascontiguousarray((np.asarray(y, float) - origin_y) / step_y)
+            )
+        vertices += [x, y]
 
-    num_x = x.shape[0] - 1
-    num_y = x.shape[1] - 1
+    num_x = vertices[0].shape[0] - 1
+    num_y = vertices[0].shape[1] - 1
     num_cell = num_x * num_y
     blocks = (num_cell + threads - 1) // threads
 
@@ -248,7 +366,12 @@ def weights_conservative_2d_clipping_cuda(
     check_indices_fit(num_cell, num_output_x * num_output_y, dtype_indices)
 
     counts = _cuda.allocate(num_cell, np.int64)
-    count_cells[blocks, threads](x, y, num_output_x, num_output_y, counts)  # type: ignore[index]
+    count_cells[blocks, threads](  # type: ignore[index]
+        *vertices,
+        num_output_x,
+        num_output_y,
+        counts,
+    )
 
     offset, num_total = _cuda.prefix_sum(counts, num_cell)
 
@@ -262,8 +385,7 @@ def weights_conservative_2d_clipping_cuda(
         return indices_input, indices_output, values
 
     clip_cells[blocks, threads](  # type: ignore[index]
-        x,
-        y,
+        *vertices,
         factor,
         num_output_x,
         num_output_y,

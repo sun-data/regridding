@@ -109,8 +109,9 @@ def weights(
     dtype_indices: None | np.typing.DTypeLike = None,
     dtype_values: None | np.typing.DTypeLike = None,
     device: None | str = None,
+    axis_average: None | int = None,
 ) -> tuple[np.ndarray, tuple[int, ...], tuple[int, ...]]:
-    """
+    r"""
     Save the results of a regridding operation as a sequence of weights,
     which can be used in subsequent regridding operations on the same grid.
 
@@ -257,11 +258,52 @@ def weights(
         in, rather than being applied to the result afterwards.  Whether
         the indices fit is decided from the size of the grids before any
         are written, rather than by scanning them once they are.
+    axis_average
+        An axis of the input grid to average the weights along, for a grid
+        which moves, such as the cells of a scene dispersed across a detector
+        while the wavelength changes over a wavelength bin.
+        If :obj:`None` (the default), the weights are not averaged.
+
+        The grid has the edges of the intervals to average over along this
+        axis, so :math:`n + 1` elements along it give :math:`n` sets of
+        weights, for :math:`n` sets of input values.  The output grid should
+        have :math:`n` elements along the matching axis, or one, or lack the
+        axis.  The vertices move in straight lines, at a constant rate, from
+        one edge of an interval to the other.
+
+        This needs the ``conservative`` method, two resampled axes, and the
+        output grid to be a uniform, axis-aligned lattice.  The input grid can
+        be any curvilinear one.  A cell with a vertex which is not finite at
+        either edge of an interval has no weights there.  See the Notes.
 
     See Also
     --------
     :func:`regridding.regrid`
     :func:`regridding.regrid_from_weights`
+
+    Notes
+    -----
+
+    With `axis_average`, a cell sweeps out a solid in the two coordinates of
+    the grid and the progress of the motion, :math:`t`, and an output cell is
+    a column along :math:`t`.  Each weight is the volume which the two share,
+    over the volume of the solid,
+
+    .. math::
+
+        w_{ij} = \frac{\int_0^1 A_{ij}(t) \, dt}{\int_0^1 A_i(t) \, dt},
+
+    where :math:`A_i` is the area of the input cell, and :math:`A_{ij}` is the
+    area it shares with the output cell.  If the cell keeps its shape as it
+    moves, :math:`A_i` is constant and this is exactly the average over the
+    interval of the weights of the cell at each :math:`t`.
+
+    If the cell changes shape, there are two approximations, both of which
+    vanish as the intervals get narrower.  The weights at each :math:`t` are
+    averaged in proportion to :math:`A_i(t)` rather than equally, and the
+    sides which the edges of the cell sweep out, which are twisted if an edge
+    rotates, are taken to be two triangles each.  The two cells which share an
+    edge agree on its triangles, so there are no gaps or overlaps between them.
 
     Examples
     --------
@@ -351,6 +393,12 @@ def weights(
         if method != "conservative":
             raise ValueError(f"{device=} is only supported by the conservative method")
 
+    if axis_average is not None:
+        if method != "conservative":
+            raise ValueError(
+                "`axis_average` is only supported by the conservative method"
+            )
+
     clipped = False
 
     if method == "multilinear":
@@ -376,6 +424,7 @@ def weights(
             device=device,
             dtype=dtype_values,
             dtype_indices=dtype_indices,
+            axis_average=axis_average,
         )
     else:
         raise ValueError(f"unrecognized method '{method}'")

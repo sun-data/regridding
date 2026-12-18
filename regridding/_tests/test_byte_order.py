@@ -25,6 +25,9 @@ lattice = tuple(np.meshgrid(np.arange(11.0), np.arange(10.0), indexing="ij"))
 curved = (lattice[0] + 0.05 * lattice[1], lattice[1] - 0.03 * lattice[0])
 """An output grid which is not a lattice, which the sweep resamples onto."""
 
+moving = (np.stack([x, x + 0.4]), np.stack([y, y + 0.3]))
+"""The input grid at the two edges of an interval, which it moves across."""
+
 points = (x[:3, :3] + 0.2, y[:3, :3] + 0.2)
 """Points inside the input grid, to interpolate onto."""
 
@@ -97,6 +100,15 @@ def _regrid_in_place(output: np.ndarray) -> np.ndarray:
             id="weights-sweep",
         ),
         pytest.param(
+            lambda *grids: _entries(
+                regridding.weights(
+                    *grids, method="conservative", axis_average=0, **axes
+                )
+            ),
+            (moving, lattice),
+            id="weights-average",
+        ),
+        pytest.param(
             lambda *grids: _entries(regridding.weights(*grids, method="conservative")),
             (x_1d, x_1d_new),
             id="weights-1d",
@@ -161,6 +173,20 @@ def _regrid_in_place(output: np.ndarray) -> np.ndarray:
             ),
             (x_1d, x_1d_new),
             id="transpose_weights_conservative-1d",
+        ),
+        pytest.param(
+            lambda *grids: _entries(
+                regridding.transpose_weights_conservative(
+                    regridding.weights(
+                        moving, lattice, method="conservative", axis_average=0, **axes
+                    ),
+                    *grids,
+                    axis_average=0,
+                    **axes,
+                )
+            ),
+            (moving, lattice),
+            id="transpose_weights_conservative-average",
         ),
         pytest.param(
             lambda w, v: regridding.Regridder.from_weights(w, **axes)(v),

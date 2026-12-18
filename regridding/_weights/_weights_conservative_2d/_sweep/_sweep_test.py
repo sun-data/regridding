@@ -556,3 +556,77 @@ def test_c_double(layout: None | str) -> None:
     assert result.flags.writeable
     assert np.array_equal(result, a)
     assert (result is b) == (layout is None)
+
+
+def _matrix(
+    grid_input: tuple[np.ndarray, ...],
+    grid_output: tuple[np.ndarray, ...],
+) -> np.ndarray:
+    """
+    The weights between two grids as a dense array, with the axes of the input
+    cells followed by those of the output cells.
+
+    Parameters
+    ----------
+    grid_input
+        The vertices of the old grid.
+    grid_output
+        The vertices of the new grid.
+    """
+    shape_input = tuple(n - 1 for n in grid_input[0].shape)
+    shape_output = tuple(n - 1 for n in grid_output[0].shape)
+    indices_input, indices_output, values = weights_conservative_2d(
+        grid_input=(grid_input[0], grid_input[1]),
+        grid_output=(grid_output[0], grid_output[1]),
+        weights_input=None,
+    )
+    result = np.zeros((np.prod(shape_input), np.prod(shape_output)))
+    np.add.at(result, (indices_input, indices_output), values)
+    return result.reshape(shape_input + shape_output)
+
+
+@pytest.mark.parametrize(argnames="axis", argvalues=[0, 1, (0, 1)])
+@pytest.mark.parametrize(argnames="grid", argvalues=["input", "output", "both"])
+def test_mirrored(grid: str, axis: int | tuple[int, ...]) -> None:
+    """
+    Reversing either grid along an axis, so that its cells go round the other
+    way, reverses the weights along that axis and changes nothing else.
+
+    The totals of the cells are not enough to tell, since the areas which were
+    once added with the wrong sign cancelled in them.
+    """
+    grid_input, grid_output, _ = _grids_exact()
+    expected = _matrix(grid_input, grid_output)
+    assert np.all(expected > -1e-12)
+
+    axis_input = axis_output = tuple(np.atleast_1d(axis))
+    if grid == "output":
+        axis_input = ()
+    if grid == "input":
+        axis_output = ()
+
+    result = _matrix(
+        tuple(np.flip(c, axis_input) for c in grid_input),
+        tuple(np.flip(c, axis_output) for c in grid_output),
+    )
+    result = np.flip(result, axis_input + tuple(2 + ax for ax in axis_output))
+
+    assert np.allclose(result, expected, rtol=0, atol=1e-12)
+
+
+def test_orientation() -> None:
+    """
+    The cells of a grid go round counterclockwise if its axes point along
+    :math:`x` and :math:`y`, and reversing or exchanging the axes turns them
+    round, whether or not all of its vertices are finite.
+    """
+    (x, y), _, _ = _grids_exact()
+    assert _sweep._orientation((x, y))
+    assert _sweep._orientation((x[::-1, ::-1], y[::-1, ::-1]))
+    assert not _sweep._orientation((x[::-1], y[::-1]))
+    assert not _sweep._orientation((x.T, y.T))
+
+    x = x.copy()
+    x[0, 0] = np.nan
+    assert _sweep._orientation((x, y))
+    assert not _sweep._orientation((x[::-1], y[::-1]))

@@ -1,5 +1,8 @@
-from typing import Any, Sequence
+from typing import Any, Sequence, TypeVar
 import numpy as np
+
+ArrayT = TypeVar("ArrayT")
+"""The type of an array, or of anything given in place of one."""
 
 _seed_default = 42
 """
@@ -7,6 +10,40 @@ The default seed used to perturb the output coordinates.
 
 Fixed so that repeated calls on the same grids return identical results.
 """
+
+
+def _native(a: ArrayT) -> ArrayT:
+    """
+    An array in the byte order of this machine, copied only if it is in the
+    other one, as the arrays read from a FITS file are.
+
+    :mod:`numba` raises an error if it is given an array in the other byte
+    order, but not if the array is read-only or in a tuple, as most are by the
+    time they reach a compiled function, and the function has already been
+    compiled for one like it in this byte order.  It then reads the array as
+    if it was in this byte order, and gives garbage.  Every array which a
+    caller gives has to pass through here on its way to a compiled function,
+    unless its type is converted anyway.
+
+    An array which has been broadcast is converted as it was before being
+    broadcast, and broadcast again, as :func:`_dimensionless` does, so that a
+    grid which is shared by many elements is neither copied out for each of
+    them nor taken for a different grid in each.
+
+    Parameters
+    ----------
+    a
+        An array, on the host or on a device.  Anything else is returned as
+        it is.
+    """
+    dtype = getattr(a, "dtype", None)
+    if not isinstance(dtype, np.dtype) or dtype.isnative:
+        return a
+    array: Any = a
+    result: Any = _unbroadcast((array,))[0].astype(dtype.newbyteorder("="))
+    if result.shape != array.shape:
+        result = np.broadcast_to(result, array.shape, subok=True)
+    return result
 
 
 def _unbroadcast(
@@ -169,8 +206,9 @@ def _normalize_input_output_coordinates(
         unit_output = getattr(coord_output, "unit", None)
         if unit_output is not None:
             coord_input = coord_input << unit_output
-        coords_input.append(coord_input)
+        coords_input.append(_native(coord_input))
     coordinates_input = tuple(coords_input)
+    coordinates_output = tuple(_native(c) for c in coordinates_output)
 
     shape_coordinates_input = np.broadcast(*coordinates_input).shape
     shape_coordinates_output = np.broadcast(*coordinates_output).shape

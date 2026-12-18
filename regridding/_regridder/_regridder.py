@@ -747,7 +747,7 @@ class Regridder:
                 return cuda.as_cuda_array(result)
 
         unit = getattr(values, "unit", None)
-        values = np.asarray(getattr(values, "value", values))
+        values = _util._native(np.asarray(getattr(values, "value", values)))
 
         if self.device is not None:
             torch = _cuda.import_torch()
@@ -1089,7 +1089,8 @@ def _lists(
             indices_input = indices_input.copy_to_host()
             indices_output = indices_output.copy_to_host()
             values = values.copy_to_host()
-        blocks_host.append((indices_input, indices_output, np.asarray(values)))
+        block = (indices_input, indices_output, np.asarray(values))
+        blocks_host.append(tuple(_util._native(a) for a in block))
 
     # the values of every element are given to `numba` as one type, which is
     # theirs if they share one, so that weights in single precision are not

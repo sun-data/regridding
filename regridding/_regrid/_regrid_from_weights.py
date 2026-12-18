@@ -94,6 +94,7 @@ def regrid_from_weights(
     """
 
     unit = getattr(values_input, "unit", None)
+    values_input = _util._native(values_input)
 
     axis_input, axis_output, shape_orthogonal, shape_input, shape_output = _normalize(
         shape_input=shape_input,
@@ -118,6 +119,11 @@ def regrid_from_weights(
     weights = np.broadcast_to(np.array(weights), shape_orthogonal, subok=True)
     values_input = np.broadcast_to(values_input, shape_input, subok=True)
 
+    # the array the caller gave, which is not the one the kernel adds into if
+    # it is not in the byte order of this machine, or not contiguous once the
+    # resampled axes are last
+    output = values_output
+
     if values_output is None:
         values_output = np.zeros_like(values_input, shape=shape_output, dtype=float)
     else:
@@ -125,6 +131,7 @@ def regrid_from_weights(
             raise ValueError(
                 f"{values_output.shape=} should be equal to {shape_output}"
             )
+        values_output = _util._native(values_output)
         values_output.fill(0)
 
     axis_input_numba = ~np.arange(len(axis_input))[::-1]
@@ -157,7 +164,8 @@ def regrid_from_weights(
     # JIT is disabled, a mode this library is not usable in.
     weights_numba: TypedList = TypedList()  # type: ignore[assignment]
     for indices_input, indices_output, values in flat:
-        weights_numba.append((indices_input, indices_output, np.asarray(values)))
+        element = (indices_input, indices_output, np.asarray(values))
+        weights_numba.append(tuple(_util._native(a) for a in element))
 
     values_input = np.ascontiguousarray(values_input)
     values_output = np.ascontiguousarray(values_output)
@@ -174,6 +182,15 @@ def regrid_from_weights(
     values_output = values_output.reshape(shape_output_tmp)
 
     values_output = np.moveaxis(values_output, axis_output_numba, axis_output)
+
+    # The kernel added into either the memory of that array or a new copy, and
+    # the bounds of the memory are enough to tell the two apart.
+    if output is not None and not np.may_share_memory(output, values_output):
+        # the numbers alone, whatever unit the array has, which is what the
+        # kernel writes into an array which it is given directly
+        output = np.asarray(output)
+        output[...] = values_output
+        values_output = output
 
     if unit_weights is not None:
         unit = unit_weights if unit is None else unit * unit_weights

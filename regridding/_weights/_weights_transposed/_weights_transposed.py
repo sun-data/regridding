@@ -468,9 +468,16 @@ def _cell_volume(
     """
     Compute the :math:`n`-dimensional volume of each cell in a grid.
 
-    The volume is positive whichever way round the vertices of the cell are.
-    The weights are fractions of a cell, which do not depend on that, so
-    neither should what the conservative transpose scales them by.
+    The volumes of a grid add up to a positive total whichever way round the
+    grid is, which is to say whichever order its axes are in and whichever
+    way its coordinates increase along them.  The weights are fractions of a
+    cell, which do not depend on that, so neither should what the conservative
+    transpose scales them by.
+
+    A cell which is folded back over its neighbors has a volume of the
+    opposite sign to theirs, so that the volumes still add up to what the grid
+    covers, and the transpose conserves the total through the fold.  The sign
+    is chosen once for each grid for that reason, and not for each cell.
 
     Parameters
     ----------
@@ -507,7 +514,11 @@ def _cell_volume(
     else:  # pragma: nocover
         raise ValueError("Grids greater than 2D not supported.")
 
-    return np.abs(result)
+    # which way round each grid is, from the cells whose volume is finite,
+    # as the sweep decides it
+    total = np.sum(result, axis=axis, keepdims=True, where=np.isfinite(result))
+
+    return np.where(total < 0, -result, result)
 
 
 @numba.njit(

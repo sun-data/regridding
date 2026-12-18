@@ -29,7 +29,7 @@ def fill_gauss_seidel(
     # `a` is copied after it is broadcast, so that each slice has its own
     # memory to be filled, and `where` is a read-only view, which, unlike the
     # views made by `np.broadcast_arrays`, does not warn when numba inspects it.
-    a = np.broadcast_to(a, shape, subok=True).copy()
+    a = np.broadcast_to(regridding._util._native(a), shape, subok=True).copy()
     where = np.broadcast_to(where, shape)
 
     if guess is None:

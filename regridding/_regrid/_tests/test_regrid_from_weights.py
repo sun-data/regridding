@@ -1,5 +1,7 @@
 import pickle
+from typing import Any, Literal
 
+import astropy.units as u
 import numpy as np
 import pytest
 
@@ -163,3 +165,74 @@ class TestWeightsArrayFormat:
         # only lose flux at the boundary, never gain it
         assert values_transposed.sum() <= values_input.sum() * (1 + 1e-6)
         assert values_transposed.sum() >= 0.8 * values_input.sum()
+
+
+@pytest.mark.parametrize("unit", [None, u.mm])
+@pytest.mark.parametrize(
+    argnames="order, step, axis_orthogonal",
+    argvalues=[
+        pytest.param("C", 1, 0, id="contiguous"),
+        pytest.param("F", 1, 0, id="fortran"),
+        pytest.param("C", 2, 0, id="every-other-element"),
+        pytest.param("C", -1, 0, id="reversed"),
+        pytest.param("C", 1, 1, id="resampled-axes-apart"),
+        pytest.param("C", 1, 2, id="resampled-axes-first"),
+    ],
+)
+def test_values_output_layout(
+    order: Literal["C", "F"],
+    step: int,
+    axis_orthogonal: int,
+    unit: None | u.UnitBase,
+) -> None:
+    """
+    An array to put the output in is filled however it is laid out in memory,
+    nothing between its elements is touched, and what is returned is the same
+    memory.
+
+    Parameters
+    ----------
+    order
+        The order of the memory which the output is a view of.
+    step
+        The step between the elements of the output along its last axis.
+    axis_orthogonal
+        The axis which is not resampled.
+    unit
+        The unit of the output.
+    """
+    axis = tuple(ax for ax in range(3) if ax != axis_orthogonal)
+
+    def expand(a: np.ndarray) -> np.ndarray:
+        """Add the axis which is not resampled."""
+        return np.expand_dims(a, axis_orthogonal)
+
+    weights = regridding.weights(
+        coordinates_input=(expand(x_input_broadcasted), expand(y_input_broadcasted)),
+        coordinates_output=(expand(x_output_broadcasted), expand(y_output_broadcasted)),
+        axis_input=axis,
+        axis_output=axis,
+        method="conservative",
+    )
+    values = expand(values_input) * np.moveaxis(
+        np.arange(1.0, 4)[:, None, None], 0, axis_orthogonal
+    )
+    kwargs: dict[str, Any] = dict(
+        values_input=values, axis_input=axis, axis_output=axis
+    )
+    expected = regridding.regrid_from_weights(*weights, **kwargs)
+
+    *shape, num = expected.shape
+    memory = np.full((*shape, num * abs(step)), 7.0, order=order)
+    if unit is not None:
+        memory = memory * unit
+    output = memory[..., ::step]
+
+    result = regridding.regrid_from_weights(*weights, values_output=output, **kwargs)
+
+    assert np.any(expected != 0)
+    assert np.array_equal(result, expected)
+    assert np.array_equal(np.asarray(output), expected)
+    assert np.shares_memory(result, np.asarray(output))
+    if step == 2:
+        assert np.all(np.asarray(memory)[..., 1::2] == 7)

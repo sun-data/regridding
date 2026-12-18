@@ -176,7 +176,9 @@ def _weights_conservative(
         shape_weights_input = list(coordinates_input[0].shape)
         for ax in axis_input:
             shape_weights_input[ax] -= 1
-        weights_input = np.broadcast_to(weights_input, tuple(shape_weights_input))
+        weights_input = np.broadcast_to(
+            _util._native(weights_input), tuple(shape_weights_input)
+        )
 
     weights = np.empty(shape_orthogonal, dtype=TypedList)
 

@@ -573,6 +573,10 @@ def _cell_volume(
     """
     Compute the :math:`n`-dimensional volume of each cell in a grid.
 
+    The volume is positive whichever way round the vertices of the cell are.
+    The weights are fractions of a cell, which do not depend on that, so
+    neither should what the conservative transpose scales them by.
+
     Parameters
     ----------
     grid
@@ -608,7 +612,7 @@ def _cell_volume(
     else:  # pragma: nocover
         raise ValueError("Grids greater than 2D not supported.")
 
-    return result
+    return np.abs(result)
 
 
 def _cell_volume_averaged(

@@ -387,8 +387,8 @@ def convolve_weights(
             )
             continue
 
-        indices_input = np.asarray(indices_input)
-        indices_output = np.asarray(indices_output)
+        indices_input = _util._native(np.asarray(indices_input))
+        indices_output = _util._native(np.asarray(indices_output))
 
         # an index outside the grid means `axis_output` does not describe the
         # grid the weights were built for
@@ -406,7 +406,7 @@ def convolve_weights(
         indices_input, indices_output, values = convolve_weights_host(
             indices_input=indices_input,
             indices_output=indices_output,
-            values=np.asarray(values),
+            values=_util._native(np.asarray(values)),
             kernel=kernel[index],
             shape_grid=shape_grid_resampled,
             shape_output=shape_resampled,

@@ -630,3 +630,14 @@ def test_orientation() -> None:
     x[0, 0] = np.nan
     assert _sweep._orientation((x, y))
     assert not _sweep._orientation((x[::-1], y[::-1]))
+
+
+def test_orientation_seam() -> None:
+    """
+    A grid of longitudes which wraps is the way round that most of its cells
+    are, and not the way round of the few large cells across its seam.
+    """
+    longitude = np.concatenate([np.arange(300, 351, 10.0), np.arange(0, 61, 10.0)])
+    x, y = np.meshgrid(longitude, np.linspace(-30, 30, num=7), indexing="ij")
+    assert _sweep._orientation((x, y))
+    assert not _sweep._orientation((x[::-1], y[::-1]))

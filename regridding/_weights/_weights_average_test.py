@@ -376,6 +376,77 @@ class TestTransposeConservative:
             assert np.array_equal(result.indices, e.indices)
             assert np.allclose(result.data, e.data, rtol=1e-14, atol=0)
 
+    @staticmethod
+    def _transposed_moving(
+        edges: np.ndarray,
+        flip: None | int | tuple[int, ...],
+        values: np.ndarray,
+    ) -> np.ndarray:
+        """
+        Resample values on a uniform lattice of unit cells back onto a grid
+        with the given edges along :math:`x`, which moves across an interval,
+        with the grid reversed along the axes `flip`.
+        """
+        x, y = np.meshgrid(edges, np.linspace(0, 2, num=3), indexing="ij")
+        grid = (np.stack([x, x + 0.4]), np.stack([y, y + 0.3]))
+        lattice = np.meshgrid(
+            np.linspace(-1, 6, num=8),
+            np.linspace(-1, 4, num=6),
+            indexing="ij",
+        )
+        if flip is not None:
+            grid = tuple(np.flip(c, flip) for c in grid)
+        kwargs = dict(axis_input=(1, 2), axis_output=(0, 1), axis_average=0)
+        weights = regridding.weights(grid, lattice, method="conservative", **kwargs)
+        weights = regridding.transpose_weights_conservative(
+            weights, grid, lattice, **kwargs
+        )
+        return regridding.regrid_from_weights(
+            *weights, values, axis_input=(0, 1), axis_output=(1, 2)
+        )
+
+    @pytest.mark.parametrize("flip", [None, 1, 2, (1, 2)])
+    def test_folded(self, flip: None | int | tuple[int, ...]) -> None:
+        """
+        The cells of a scene which is folded back over itself for one line of
+        cells are given the opposite sign to the rest, whichever way round
+        the scene is, so that the transpose conserves the total of an array,
+        which is the total given by the same scene without the fold.
+        """
+        folded = np.array([0.0, 1.0, 2.0, 1.5, 3.0, 4.0])
+
+        # the area of each cell, which is what the transpose of an array of
+        # ones is, since the output cells have an area of one
+        expected = np.array([1, 1, -0.5, 1.5, 1])[:, np.newaxis] * np.ones(2)
+        if flip is not None:
+            expected = np.flip(expected[np.newaxis], flip)[0]
+
+        result = self._transposed_moving(folded, flip, np.ones((7, 5)))
+        assert np.allclose(result[0], expected, rtol=0, atol=1e-12)
+
+        values = np.random.default_rng(42).uniform(1, 2, size=(7, 5))
+        result = self._transposed_moving(folded, flip, values)
+        expected = self._transposed_moving(np.linspace(0, 4, num=5), None, values)
+        assert np.isclose(result.sum(), expected.sum(), rtol=1e-12, atol=0)
+
+    @pytest.mark.parametrize("flip", [None, 1, 2, (1, 2)])
+    def test_outweighed(self, flip: None | int | tuple[int, ...]) -> None:
+        """
+        A scene with one line of large cells the other way round, as across
+        the seam of a grid of longitudes which wraps, which outweigh all of
+        the others, still has a positive area for the others, whichever way
+        round the scene is.
+        """
+        edges = np.array([3.0, 3.5, 4.0, 4.5, 0.0, 0.5, 1.0, 1.5])
+
+        expected = np.array([0.5, 0.5, 0.5, -4.5, 0.5, 0.5, 0.5])
+        expected = expected[:, np.newaxis] * np.ones(2)
+        if flip is not None:
+            expected = np.flip(expected[np.newaxis], flip)[0]
+
+        result = self._transposed_moving(edges, flip, np.ones((7, 5)))
+        assert np.allclose(result[0], expected, rtol=0, atol=1e-12)
+
     def test_invalid(self) -> None:
         """Only two resampled axes can be averaged."""
         x = np.linspace(0, 4, 5)

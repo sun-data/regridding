@@ -625,12 +625,32 @@ def _cell_volume(
     else:  # pragma: nocover
         raise ValueError("Grids greater than 2D not supported.")
 
-    # which way round each grid is, from the cells whose volume is finite,
-    # as the sweep decides it
-    num_positive = np.sum(result > 0, axis=axis, keepdims=True)
-    num_negative = np.sum(result < 0, axis=axis, keepdims=True)
+    return _volume_oriented(result, axis)
 
-    return np.where(num_negative > num_positive, -result, result)
+
+def _volume_oriented(
+    volume: np.ndarray,
+    axis: tuple[int, ...],
+) -> np.ndarray:
+    """
+    The volumes of the cells of each grid, negated if most of the cells of
+    that grid have a negative volume, so that they do not depend on which way
+    round the grid is.
+
+    The cells whose volume is not finite are not counted, as the sweep does
+    not count them when it decides which way round a grid is.
+
+    Parameters
+    ----------
+    volume
+        The volume of each cell, with the sign its vertices give it.
+    axis
+        The resampled axes of the grid.
+    """
+    num_positive = np.sum(volume > 0, axis=axis, keepdims=True)
+    num_negative = np.sum(volume < 0, axis=axis, keepdims=True)
+
+    return np.where(num_negative > num_positive, -volume, volume)
 
 
 def _cell_volume_averaged(
@@ -642,8 +662,9 @@ def _cell_volume_averaged(
     Compute the volume which each cell of a 2-dimensional grid sweeps out as
     it moves, which is what its average weights are normalized by.
 
-    The volume is positive whichever way round the vertices of the cell are,
-    since the weights are too.
+    The volumes do not depend on which way round the grid is, and a cell
+    which is folded back over its neighbors has the opposite sign to theirs,
+    as in :func:`_cell_volume`.
 
     Parameters
     ----------
@@ -671,10 +692,11 @@ def _cell_volume_averaged(
         np.ascontiguousarray(a.reshape((-1,) + a.shape[-2:]), dtype=float) for a in grid
     ]
 
-    result = np.abs(cell_volume_averaged(*grid))
+    result = cell_volume_averaged(*grid)
     result = result.reshape(shape_orthogonal + result.shape[-2:])
+    result = np.moveaxis(result, axis_numba, axis)
 
-    return np.moveaxis(result, axis_numba, axis)
+    return _volume_oriented(result, axis)
 
 
 @numba.njit(

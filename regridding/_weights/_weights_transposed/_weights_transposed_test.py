@@ -702,6 +702,206 @@ def test_transpose_weights_conservative_mirrored(
 
 
 @pytest.mark.parametrize(
+    argnames="flip",
+    argvalues=[None, 0, 1, (0, 1)],
+)
+@pytest.mark.parametrize(
+    argnames="shear",
+    argvalues=[
+        pytest.param(0, id="clipping"),
+        pytest.param(0.1, id="sweep"),
+    ],
+)
+def test_transpose_weights_conservative_folded(
+    flip: None | int | tuple[int, ...],
+    shear: float,
+) -> None:
+    """
+    The cells of an input grid which is folded back over itself for one line
+    of cells are given the opposite sign to the rest by the transpose,
+    whichever way round the grid is, so that the areas still add up to what
+    the grid covers.
+    """
+    edges = np.array([0.0, 1.0, 2.0, 1.5, 3.0, 4.0])
+    x, y = np.meshgrid(edges, np.linspace(0, 2, num=3), indexing="ij")
+    x_new, y_new = np.meshgrid(
+        np.linspace(-1, 5, num=7),
+        np.linspace(-1, 3, num=5),
+        indexing="ij",
+    )
+    grid_input = (x + shear * y, y)
+    grid_output = (x_new + shear * y_new, y_new)
+
+    # the area of each input cell, which is what the transpose of an array
+    # of ones is, since the output cells have an area of one
+    expected = np.array([1, 1, -0.5, 1.5, 1])[:, np.newaxis] * np.ones(2)
+
+    if flip is not None:
+        grid_input = tuple(np.flip(c, flip) for c in grid_input)
+        expected = np.flip(expected, flip)
+
+    weights = regridding.weights(grid_input, grid_output, method="conservative")
+    weights = regridding.transpose_weights_conservative(
+        weights, grid_input, grid_output
+    )
+
+    result = regridding.regrid_from_weights(*weights, np.ones((6, 4)))
+
+    assert np.allclose(result, expected, rtol=0, atol=1e-6)
+    assert np.isclose(result.sum(), 8, rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    argnames="flip",
+    argvalues=[None, 0, 1, (0, 1)],
+)
+@pytest.mark.parametrize(
+    argnames="shear",
+    argvalues=[
+        pytest.param(0, id="clipping"),
+        pytest.param(
+            0.1,
+            id="sweep",
+            marks=pytest.mark.xfail(
+                reason="the weights of the sweep are not exact through a fold",
+                strict=True,
+            ),
+        ),
+    ],
+)
+def test_transpose_weights_conservative_folded_total(
+    flip: None | int | tuple[int, ...],
+    shear: float,
+) -> None:
+    """
+    The transpose through an input grid which is folded back over itself for
+    one line of cells conserves the total of an array, which is the total
+    given by the same grid without the fold, whichever way round the grid is.
+    """
+    y = np.linspace(0, 2, num=3)
+    x_folded, y_folded = np.meshgrid(
+        np.array([0.0, 1.0, 2.0, 1.5, 3.0, 4.0]), y, indexing="ij"
+    )
+    x_plain, y_plain = np.meshgrid(np.linspace(0, 4, num=5), y, indexing="ij")
+    x_new, y_new = np.meshgrid(
+        np.linspace(-1, 5, num=7),
+        np.linspace(-1, 3, num=5),
+        indexing="ij",
+    )
+    grid_folded = (x_folded + shear * y_folded, y_folded)
+    grid_plain = (x_plain + shear * y_plain, y_plain)
+    grid_output = (x_new + shear * y_new, y_new)
+
+    if flip is not None:
+        grid_folded = tuple(np.flip(c, flip) for c in grid_folded)
+
+    values = np.random.default_rng(42).uniform(1, 2, size=(6, 4))
+
+    def transposed(grid_input: tuple[np.ndarray, ...]) -> np.ndarray:
+        """Resample the values on the output grid back onto `grid_input`."""
+        weights = regridding.weights(grid_input, grid_output, method="conservative")
+        weights = regridding.transpose_weights_conservative(
+            weights, grid_input, grid_output
+        )
+        return regridding.regrid_from_weights(*weights, values)
+
+    result = transposed(grid_folded)
+    expected = transposed(grid_plain)
+
+    assert np.isclose(result.sum(), expected.sum(), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize(
+    argnames="flip",
+    argvalues=[None, 0, 1, (0, 1)],
+)
+@pytest.mark.parametrize(
+    argnames="shear",
+    argvalues=[
+        pytest.param(0, id="clipping"),
+        pytest.param(0.1, id="sweep"),
+    ],
+)
+def test_transpose_weights_conservative_seam(
+    flip: None | int | tuple[int, ...],
+    shear: float,
+) -> None:
+    """
+    A grid of longitudes which wraps has one line of large cells the other
+    way round across its seam, which outweigh all of the others, and the
+    others are still given a positive area, whichever way round the grid is.
+    """
+    longitude = np.concatenate([np.arange(300, 351, 10.0), np.arange(0, 61, 10.0)])
+    x, y = np.meshgrid(longitude, np.linspace(-30, 30, num=7), indexing="ij")
+    x_new, y_new = np.meshgrid(
+        np.linspace(-5, 365, num=38),
+        np.linspace(-35, 35, num=8),
+        indexing="ij",
+    )
+    grid_input = (x + shear * y, y)
+    grid_output = (x_new + shear * y_new, y_new)
+
+    # the cells which are not across the seam, each of which has the area
+    # of an output cell
+    ordinary = np.ones((12, 6), dtype=bool)
+    ordinary[5] = False
+
+    if flip is not None:
+        grid_input = tuple(np.flip(c, flip) for c in grid_input)
+        ordinary = np.flip(ordinary, flip)
+
+    weights = regridding.weights(grid_input, grid_output, method="conservative")
+    weights = regridding.transpose_weights_conservative(
+        weights, grid_input, grid_output
+    )
+
+    result = regridding.regrid_from_weights(*weights, np.ones((37, 7)))
+
+    assert np.allclose(result[ordinary], 1, rtol=0, atol=1e-6)
+
+
+def test_transpose_weights_conservative_mirrored_not_finite() -> None:
+    """
+    A grid which is the other way round from the other one is still found to
+    be if one of its vertices is not finite, so the cells which do not touch
+    that vertex are given what they would be without it.
+
+    The grids are sheared so that the sweep resamples them, since the
+    clipping kernel does not take vertices which are not finite.
+    """
+    shear = 0.1
+    x, y = np.meshgrid(
+        np.linspace(0, 4, num=5),
+        np.linspace(0, 3, num=4),
+        indexing="ij",
+    )
+    x_new, y_new = np.meshgrid(
+        np.linspace(-1, 5, num=7),
+        np.linspace(-1, 4, num=6),
+        indexing="ij",
+    )
+    x = x + shear * y
+    x[1, 1] = np.nan
+    grid_input = tuple(np.flip(c, 0) for c in (x, y))
+    grid_output = (x_new + shear * y_new, y_new)
+
+    weights = regridding.weights(grid_input, grid_output, method="conservative")
+    weights = regridding.transpose_weights_conservative(
+        weights, grid_input, grid_output
+    )
+
+    result = regridding.regrid_from_weights(*weights, np.ones((6, 5)))
+    result = np.flip(result, 0)
+
+    # the cells which do not have the missing vertex as a corner, each of
+    # which has the area of an output cell
+    whole = np.ones((4, 3), dtype=bool)
+    whole[:2, :2] = False
+
+    assert np.allclose(result[whole], 1, rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize(
     argnames="grid",
     argvalues=["input", "output"],
 )

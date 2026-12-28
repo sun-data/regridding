@@ -573,9 +573,22 @@ def _cell_volume(
     """
     Compute the :math:`n`-dimensional volume of each cell in a grid.
 
-    The volume is positive whichever way round the vertices of the cell are.
-    The weights are fractions of a cell, which do not depend on that, so
-    neither should what the conservative transpose scales them by.
+    The volumes of a grid add up to a positive total whichever way round the
+    grid is, which is to say whichever order its axes are in and whichever
+    way its coordinates increase along them.  The weights are fractions of a
+    cell, which do not depend on that, so neither should what the conservative
+    transpose scales them by.
+
+    A cell which is folded back over its neighbors has a volume of the
+    opposite sign to theirs, so that the volumes still add up to what the grid
+    covers, and the transpose conserves the total through the fold.  The sign
+    is chosen once for each grid for that reason, and not for each cell.
+
+    Which way round a grid is, is the way most of its cells are, counting
+    those with a finite volume.  It is not the sign of the total, which a
+    few large cells the other way round, such as those across the seam of a
+    grid of longitudes that wraps, would decide for all of the others.  A
+    grid with as many cells one way round as the other is left as it is.
 
     Parameters
     ----------
@@ -612,7 +625,12 @@ def _cell_volume(
     else:  # pragma: nocover
         raise ValueError("Grids greater than 2D not supported.")
 
-    return np.abs(result)
+    # which way round each grid is, from the cells whose volume is finite,
+    # as the sweep decides it
+    num_positive = np.sum(result > 0, axis=axis, keepdims=True)
+    num_negative = np.sum(result < 0, axis=axis, keepdims=True)
+
+    return np.where(num_negative > num_positive, -result, result)
 
 
 def _cell_volume_averaged(

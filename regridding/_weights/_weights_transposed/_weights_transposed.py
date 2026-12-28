@@ -479,6 +479,12 @@ def _cell_volume(
     covers, and the transpose conserves the total through the fold.  The sign
     is chosen once for each grid for that reason, and not for each cell.
 
+    Which way round a grid is, is the way most of its cells are, counting
+    those with a finite volume.  It is not the sign of the total, which a
+    few large cells the other way round, such as those across the seam of a
+    grid of longitudes that wraps, would decide for all of the others.  A
+    grid with as many cells one way round as the other is left as it is.
+
     Parameters
     ----------
     grid
@@ -516,9 +522,10 @@ def _cell_volume(
 
     # which way round each grid is, from the cells whose volume is finite,
     # as the sweep decides it
-    total = np.sum(result, axis=axis, keepdims=True, where=np.isfinite(result))
+    num_positive = np.sum(result > 0, axis=axis, keepdims=True)
+    num_negative = np.sum(result < 0, axis=axis, keepdims=True)
 
-    return np.where(total < 0, -result, result)
+    return np.where(num_negative > num_positive, -result, result)
 
 
 @numba.njit(

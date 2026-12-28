@@ -128,14 +128,18 @@ def _orientation(grid: tuple[np.ndarray, np.ndarray]) -> bool:
     Whether the vertices of the cells of a grid go round counterclockwise,
     as they do if its two axes point along :math:`x` and :math:`y`.
 
-    Vertices which are not finite are ignored.
+    A grid is the way round that most of its cells are, so that a few large
+    cells the other way round, such as those across the seam of a grid of
+    longitudes that wraps, do not decide it for all of the others.
+    Cells with a vertex which is not finite are ignored.
 
     Parameters
     ----------
     grid
         The vertices of the grid.
     """
-    return bool(np.nansum(_grids.grid_volume(grid)) >= 0)
+    volume = _grids.grid_volume(grid)
+    return bool(np.sum(volume < 0) <= np.sum(volume > 0))
 
 
 def _c_double(a: np.ndarray) -> np.ndarray:

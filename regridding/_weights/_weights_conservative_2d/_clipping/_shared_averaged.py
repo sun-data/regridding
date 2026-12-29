@@ -381,8 +381,8 @@ def build(
         )
 
         # a cell which starts off one end of the grid and stops off the other
-        # crosses all of it.  Each bound is clamped to the grid on its own side
-        # only, so the union of the two blocks says so
+        # crosses all of it.  The block of a cell which is off the grid is
+        # empty, at the edge on that side, so the union of the two says so
         if lower_x_stop < lower_x:
             lower_x = lower_x_stop
         if upper_x_stop > upper_x:
@@ -439,14 +439,7 @@ def build(
             num_output_y,
         )
 
-        span_x = upper_x - lower_x
-        span_y = upper_y - lower_y
-        if span_x < 0:
-            span_x = 0
-        if span_y < 0:
-            span_y = 0
-
-        return span_x * span_y
+        return (upper_x - lower_x) * (upper_y - lower_y)
 
     num_pair = jit(num_pair)
 

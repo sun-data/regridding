@@ -338,6 +338,17 @@ class TestWeightsConservative2dClipping:
         good = ~bad.reshape(-1)
         assert np.array_equal(result[good], expected[good])
 
+    @pytest.mark.parametrize("shift", [(-9, 0), (9, 0), (0, -9), (0, 9)])
+    def test_off_the_grid(self, shift: tuple[float, float]) -> None:
+        """A grid which is off the output grid on any side has no weights."""
+        x, y = _distorted(6)
+        grid_output = _lattice(13, 12)
+        weights = weights_conservative_2d_clipping(
+            (x + shift[0], y + shift[1]), grid_output
+        )
+        result = _dense(weights, _num_cells((x, y)), _num_cells(grid_output))
+        assert np.all(result == 0)
+
     def test_grid_output_not_rectilinear(self) -> None:
         with pytest.raises(ValueError):
             weights_conservative_2d_clipping(_lattice(6, 6), _distorted(6))

@@ -202,7 +202,8 @@ def _bounds(
 
     # clamped to the output grid before they are converted, since a
     # coordinate beyond the range of an integer, such as the fill value of
-    # a file, does not convert to one
+    # a file, does not convert to one.  The block of a cell which is off
+    # the grid is then empty, at the edge of the grid on that side
     if lower_x < 0:
         lower_x = 0
     if lower_x > num_output_x:
@@ -220,28 +221,16 @@ def _bounds(
     if upper_y > num_output_y:
         upper_y = num_output_y
 
-    # floor and ceil, without leaving the integer domain the caller needs
+    # floor and ceil, without leaving the integer domain the caller needs.
+    # The lower bounds are not negative, so converting them rounds them down
     index_lower_x = int(lower_x)
-    if lower_x < index_lower_x:
-        index_lower_x -= 1
     index_lower_y = int(lower_y)
-    if lower_y < index_lower_y:
-        index_lower_y -= 1
     index_upper_x = int(upper_x)
     if upper_x > index_upper_x:
         index_upper_x += 1
     index_upper_y = int(upper_y)
     if upper_y > index_upper_y:
         index_upper_y += 1
-
-    if index_lower_x < 0:
-        index_lower_x = 0
-    if index_lower_y < 0:
-        index_lower_y = 0
-    if index_upper_x > num_output_x:
-        index_upper_x = num_output_x
-    if index_upper_y > num_output_y:
-        index_upper_y = num_output_y
 
     return index_lower_x, index_upper_x, index_lower_y, index_upper_y
 
@@ -415,14 +404,7 @@ def build(
             x1, x2, x3, x4, y1, y2, y3, y4, num_output_x, num_output_y
         )
 
-        span_x = upper_x - lower_x
-        span_y = upper_y - lower_y
-        if span_x < 0:
-            span_x = 0
-        if span_y < 0:
-            span_y = 0
-
-        return span_x * span_y
+        return (upper_x - lower_x) * (upper_y - lower_y)
 
     num_pair = jit(num_pair)
 

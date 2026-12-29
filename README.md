@@ -57,6 +57,9 @@ pip install regridding
 * [`convolve_weights()`](https://regridding.readthedocs.io/en/latest/_autosummary/regridding.convolve_weights.html),
   which folds a convolution of the output, such as a point-spread function,
   into a saved resampling, so that it is applied and transposed along with it.
+* The `axis_average` argument of `weights()` averages the weights over the
+  motion of a grid which moves, such as the cells of a scene which a
+  spectrograph disperses across its detector over the width of a wavelength bin.
 * [`fill()`](https://regridding.readthedocs.io/en/latest/_autosummary/regridding.fill.html),
   which fills the missing values of an array by interpolating from the valid points.
 * [`find_indices()`](https://regridding.readthedocs.io/en/latest/_autosummary/regridding.find_indices.html),

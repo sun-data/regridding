@@ -54,6 +54,10 @@ Features
 *   :func:`regridding.convolve_weights`, which folds a convolution of the
     output, such as a point-spread function, into a saved resampling, so that
     it is applied and transposed along with it.
+*   Averaging the weights over the motion of a grid which moves, with the
+    ``axis_average`` argument of :func:`regridding.weights`, such as the cells
+    of a scene which a spectrograph disperses across its detector over the
+    width of a wavelength bin.
 *   Building the weights on a CUDA device and applying them there, with the
     ``device`` argument of :func:`regridding.weights`.
     The result is left in device memory, so a scene which is already on the
@@ -124,6 +128,16 @@ times faster, and it is the algorithm which the ``device`` argument of
 
 Which one runs is decided from the output grid, and nothing has to be passed
 to choose.
+
+**A grid can move.**
+With ``axis_average``, the input grid has the edges of some intervals along
+that axis, such as wavelength bins, and the weights of each interval are
+averaged over the motion of the cells from one of its edges to the other.
+Each cell then sweeps out a solid, and its weights are the fractions of the
+volume of that solid over each of the output cells, which are found from the
+surface of the solid alone.
+This is a kind of clipping, so it needs the output grid to be a uniform,
+axis-aligned lattice too, and runs on a GPU as well.
 
 **Degenerate grids are perturbed, where that is what it takes.**
 Where a vertex of the output grid lands exactly on an edge of the input grid,

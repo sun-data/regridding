@@ -77,7 +77,18 @@ def _weights_conservative(
     device: None | str = None,
     dtype: None | np.typing.DTypeLike = None,
     dtype_indices: None | np.typing.DTypeLike = None,
+    axis_average: None | int = None,
 ) -> tuple[tuple[np.ndarray, tuple[int, ...], tuple[int, ...]], bool]:
+
+    # The grid where each interval starts takes the place of the input grid,
+    # and has its axes, so only the kernel needs to know where they stop.
+    coordinates_input_stop = None
+    if axis_average is not None:
+        coordinates_input, coordinates_input_stop = _util._split_axis_average(
+            coordinates_input=coordinates_input,
+            axis_input=axis_input,
+            axis_average=axis_average,
+        )
 
     if perturb is None:
         perturb = False
@@ -109,6 +120,22 @@ def _weights_conservative(
             f"{device=} needs the clipping kernel, which needs the output "
             f"grid to be a uniform, axis-aligned lattice"
         )
+
+    if coordinates_input_stop is not None:
+        if not clipping:
+            raise ValueError(
+                "`axis_average` needs the clipping kernel, which needs two "
+                "resampled axes, and the output grid to be a uniform, "
+                "axis-aligned lattice"
+            )
+        coordinates_input_stop = _util._normalize_input_output_coordinates(
+            coordinates_input=coordinates_input_stop,
+            coordinates_output=coordinates_output,
+            axis_input=axis_input,
+            axis_output=axis_output,
+            perturb=False,
+            seed=seed,
+        )[0]
 
     if perturb and not clipping:
         normalized = _util._normalize_input_output_coordinates(
@@ -239,6 +266,13 @@ def _weights_conservative(
                     coordinates_output_x[index_vertices_output],
                     coordinates_output_y[index_vertices_output],
                 )
+                grid_input_stop_index = None
+                if coordinates_input_stop is not None:
+                    coordinates_stop_x, coordinates_stop_y = coordinates_input_stop
+                    grid_input_stop_index = (
+                        coordinates_stop_x[index_vertices_input],
+                        coordinates_stop_y[index_vertices_input],
+                    )
 
                 if device is not None:
                     weights[index] = weights_conservative_2d_clipping_cuda(
@@ -249,6 +283,7 @@ def _weights_conservative(
                         dtype_indices=(
                             np.int64 if dtype_indices is None else dtype_indices
                         ),
+                        grid_input_stop=grid_input_stop_index,
                     )
                 elif clipping:
                     weights[index] = weights_conservative_2d_clipping(
@@ -259,6 +294,7 @@ def _weights_conservative(
                         dtype_indices=(
                             np.int64 if dtype_indices is None else dtype_indices
                         ),
+                        grid_input_stop=grid_input_stop_index,
                     )
                 else:
                     weights[index] = weights_conservative_2d(

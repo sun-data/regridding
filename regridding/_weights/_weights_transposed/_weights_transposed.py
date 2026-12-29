@@ -647,8 +647,11 @@ def _volume_oriented(
     axis
         The resampled axes of the grid.
     """
-    num_positive = np.sum(volume > 0, axis=axis, keepdims=True)
-    num_negative = np.sum(volume < 0, axis=axis, keepdims=True)
+    # a cell which moves and has a vertex at infinity has an infinite
+    # volume, where one which is still has a volume which is not a number
+    finite = np.isfinite(volume)
+    num_positive = np.sum(finite & (volume > 0), axis=axis, keepdims=True)
+    num_negative = np.sum(finite & (volume < 0), axis=axis, keepdims=True)
 
     return np.where(num_negative > num_positive, -volume, volume)
 

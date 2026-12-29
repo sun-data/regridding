@@ -200,6 +200,26 @@ def _bounds(
     if y4 > upper_y:
         upper_y = y4
 
+    # clamped to the output grid before they are converted, since a
+    # coordinate beyond the range of an integer, such as the fill value of
+    # a file, does not convert to one
+    if lower_x < 0:
+        lower_x = 0
+    if lower_x > num_output_x:
+        lower_x = num_output_x
+    if upper_x < 0:
+        upper_x = 0
+    if upper_x > num_output_x:
+        upper_x = num_output_x
+    if lower_y < 0:
+        lower_y = 0
+    if lower_y > num_output_y:
+        lower_y = num_output_y
+    if upper_y < 0:
+        upper_y = 0
+    if upper_y > num_output_y:
+        upper_y = num_output_y
+
     # floor and ceil, without leaving the integer domain the caller needs
     index_lower_x = int(lower_x)
     if lower_x < index_lower_x:

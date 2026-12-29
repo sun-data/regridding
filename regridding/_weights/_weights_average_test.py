@@ -447,6 +447,46 @@ class TestTransposeConservative:
         result = self._transposed_moving(edges, flip, np.ones((7, 5)))
         assert np.allclose(result[0], expected, rtol=0, atol=1e-12)
 
+    def test_infinite(self) -> None:
+        """
+        The cells of a scene with a vertex at infinity, which sweep out an
+        infinite volume, are not counted when which way round the scene is
+        is found, so that the cells which are finite keep their sign even if
+        there are fewer of them.
+        """
+        a, b = np.meshgrid(
+            np.linspace(-1, 1, num=3),
+            np.linspace(-1, 1, num=7),
+            indexing="ij",
+        )
+        x = 6.1 + 2.6 * (a * np.cos(0.3) - b * np.sin(0.3))
+        y = 5.7 + 2.6 * (a * np.sin(0.3) + b * np.cos(0.3))
+        lattice = np.meshgrid(np.arange(13.0), np.arange(13.0), indexing="ij")
+        kwargs = dict(axis_input=(1, 2), axis_output=(0, 1), axis_average=0)
+
+        def transposed(x: np.ndarray) -> np.ndarray:
+            """Resample ones back onto the scene with the coordinates `x`."""
+            grid = (np.stack([x, x + 0.7]), np.stack([y, y + 0.2]))
+            weights = regridding.weights(grid, lattice, method="conservative", **kwargs)
+            weights = regridding.transpose_weights_conservative(
+                weights, grid, lattice, **kwargs
+            )
+            return regridding.regrid_from_weights(
+                *weights, np.ones((12, 12)), axis_input=(0, 1), axis_output=(1, 2)
+            )
+
+        expected = transposed(x)
+
+        # three cells with a vertex at infinity, and one cell left with all
+        # of its vertices finite
+        x = x.copy()
+        x[0, 1::2] = np.inf
+        x[2, 2:] = np.nan
+        result = transposed(x)
+
+        assert expected[0, 1, 0] > 0
+        assert result[0, 1, 0] == pytest.approx(expected[0, 1, 0], rel=1e-12)
+
     def test_invalid(self) -> None:
         """Only two resampled axes can be averaged."""
         x = np.linspace(0, 4, 5)

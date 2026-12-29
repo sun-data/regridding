@@ -384,6 +384,35 @@ def test_not_finite(
     assert np.array_equal(result[~bad.reshape(-1)], expected[~bad.reshape(-1)])
 
 
+@pytest.mark.parametrize("invalid", [1e30, -1e30, 9.97e36])
+@pytest.mark.parametrize("component", [0, 1])
+@pytest.mark.parametrize("edges", [(0,), (1,), (0, 1)])
+@pytest.mark.parametrize("vertex", [(0, 0), (2, 2), (5, 4)])
+def test_out_of_range(
+    vertex: tuple[int, int],
+    edges: tuple[int, ...],
+    component: int,
+    invalid: float,
+) -> None:
+    """
+    A vertex which is finite, and beyond the range of an integer, as the fill
+    value of a file is, at either end of the motion or at both, leaves the
+    cells which do not touch it with the weights they would have had.
+    """
+    grid_output = _lattice(13, 12)
+    grids = _distorted(), _distorted(shift=(2.3, 0.4))
+    expected = _averaged(*grids, grid_output)
+
+    for edge in edges:
+        grids[edge][component][vertex] = invalid
+    bad = grids[edges[0]][component] == invalid
+    bad = bad[1:, 1:] | bad[1:, :-1] | bad[:-1, 1:] | bad[:-1, :-1]
+    assert 0 < bad.sum() < bad.size
+
+    result = _averaged(*grids, grid_output)
+    assert np.array_equal(result[~bad.reshape(-1)], expected[~bad.reshape(-1)])
+
+
 def test_weights_input() -> None:
     """The weight of each input cell scales every weight of that cell."""
     start, stop = _distorted(), _distorted(shift=(2.3, 0))

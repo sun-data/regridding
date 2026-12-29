@@ -301,6 +301,43 @@ class TestWeightsConservative2dClipping:
         assert np.isclose(total[0], 1)
         assert np.allclose(total[1:], 0)
 
+    @pytest.mark.parametrize("invalid", [1e30, -1e30, 9.97e36])
+    @pytest.mark.parametrize("component", [0, 1])
+    @pytest.mark.parametrize("vertex", [(0, 0), (2, 2), (5, 5)])
+    def test_vertex_out_of_range(
+        self,
+        vertex: tuple[int, int],
+        component: int,
+        invalid: float,
+    ) -> None:
+        """
+        A vertex which is finite, and beyond the range of an integer, as the
+        fill value of a file is, leaves the cells which do not touch it with
+        the weights they would have had.
+        """
+        grid_input = _distorted(6)
+        grid_output = _lattice(13, 12)
+        num_input = _num_cells(grid_input)
+        num_output = _num_cells(grid_output)
+        expected = _dense(
+            weights_conservative_2d_clipping(grid_input, grid_output),
+            num_input,
+            num_output,
+        )
+
+        grid_input[component][vertex] = invalid
+        bad = grid_input[component] == invalid
+        bad = bad[1:, 1:] | bad[1:, :-1] | bad[:-1, 1:] | bad[:-1, :-1]
+        assert 0 < bad.sum() < bad.size
+
+        result = _dense(
+            weights_conservative_2d_clipping(grid_input, grid_output),
+            num_input,
+            num_output,
+        )
+        good = ~bad.reshape(-1)
+        assert np.array_equal(result[good], expected[good])
+
     def test_grid_output_not_rectilinear(self) -> None:
         with pytest.raises(ValueError):
             weights_conservative_2d_clipping(_lattice(6, 6), _distorted(6))

@@ -104,15 +104,19 @@ def _fill_gauss_seidel_2d(
     num_t, num_y, num_x = a.shape
 
     for t in numba.prange(num_t):
+        # The mask is constant during the relaxation.  Materialize the
+        # missing positions once so each half-iteration visits only cells that
+        # can be updated instead of scanning the complete slice.
+        missing = np.flatnonzero(where[t])
         for k in range(num_iterations):
             for is_odd in [False, True]:
                 _iteration_gauss_seidel_2d(
                     a=a,
-                    where=where,
                     valid=valid,
                     t=t,
                     num_x=num_x,
                     num_y=num_y,
+                    missing=missing,
                     is_odd=is_odd,
                 )
 
@@ -122,11 +126,11 @@ def _fill_gauss_seidel_2d(
 @numba.njit(cache=True, fastmath=True)
 def _iteration_gauss_seidel_2d(
     a: np.ndarray,
-    where: np.ndarray,
     valid: np.ndarray,
     t: int,
     num_x: int,
     num_y: int,
+    missing: np.ndarray,
     is_odd: bool,
 ) -> None:
     """
@@ -139,24 +143,25 @@ def _iteration_gauss_seidel_2d(
     which is a zero-gradient (Neumann) boundary condition.
     """
 
-    for j in range(num_y):
-        for i in range(num_x):
-            if (i + j) & 1 == is_odd:
-                if where[t, j, i]:
-                    total = 0.0
-                    num = 0
-                    if i > 0 and valid[t, j, i - 1]:
-                        total += a[t, j, i - 1]
-                        num += 1
-                    if i < num_x - 1 and valid[t, j, i + 1]:
-                        total += a[t, j, i + 1]
-                        num += 1
-                    if j > 0 and valid[t, j - 1, i]:
-                        total += a[t, j - 1, i]
-                        num += 1
-                    if j < num_y - 1 and valid[t, j + 1, i]:
-                        total += a[t, j + 1, i]
-                        num += 1
-                    if num > 0:
-                        a[t, j, i] = total / num
-                        valid[t, j, i] = True
+    for flat in missing:
+        j = flat // num_x
+        i = flat - j * num_x
+        if (i + j) & 1 != is_odd:
+            continue
+        total = 0.0
+        num = 0
+        if i > 0 and valid[t, j, i - 1]:
+            total += a[t, j, i - 1]
+            num += 1
+        if i < num_x - 1 and valid[t, j, i + 1]:
+            total += a[t, j, i + 1]
+            num += 1
+        if j > 0 and valid[t, j - 1, i]:
+            total += a[t, j - 1, i]
+            num += 1
+        if j < num_y - 1 and valid[t, j + 1, i]:
+            total += a[t, j + 1, i]
+            num += 1
+        if num > 0:
+            a[t, j, i] = total / num
+            valid[t, j, i] = True
